@@ -82,10 +82,6 @@ impl<'a> Router<'a> {
             string_cache: StringCache::new(),
         };
 
-        if let Some(error) = config.error_template {
-            router = router.error_page(error)
-        };
-
         for (route, static_route_config) in config.static_routes {
             let path: InternedString = router.string_cache.intern(&route);
             router = router.route_static_page(path, static_route_config);
@@ -96,9 +92,12 @@ impl<'a> Router<'a> {
             router = router.route_dynamic_pages(path, dyn_route_config);
         }
 
-        if let Some(rss) = config.rss_template {
-            router = router.rss(rss)
+        if let Some(error) = config.error_template {
+            router = router.error_page(error)
         };
+        // if let Some(rss) = config.rss_template {
+        //     router = router.rss(rss)
+        // };
 
         router
     }

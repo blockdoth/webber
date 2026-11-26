@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>blockdoth's blog</title> 
+    <link>https://{{ domain }}</link>
+    <description>blockdoth's blog</description>
+    <language>en-us</language>
+    <lastBuildDate>{{ last_build_date }}</lastBuildDate>
+    {{ for _,post in posts }}
+    <item>
+      <title>{{ post.title }}</title>
+      <link>https://{{ domain }}/posts/{{ post.slug }}</link>
+      <guid isPermaLink="true">https://{{ domain }}/posts/{{ post.slug }}</guid>
+      <description>{{ post.summary }}</description>
+      <pubDate>{{ date post.published "rfc1123" }}</pubDate>
+    </item>
+    {{ endFor }}
+  </channel>
+</rss>

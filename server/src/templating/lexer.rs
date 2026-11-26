@@ -1,11 +1,12 @@
 use std::collections::HashMap;
 use std::fmt::Debug;
 
+use std::rc::Rc;
 use std::time::SystemTime;
 use std::vec;
 
 use crate::runtime::markdown::Span;
-use crate::runtime::templating::parser::TemplateParser;
+use crate::runtime::templating::parser::{BinaryOperator, TemplateParser};
 
 #[derive(Debug, Clone)]
 pub struct TemplateInfo {
@@ -15,8 +16,8 @@ pub struct TemplateInfo {
 }
 
 #[derive(Debug, Clone)]
-pub struct TemplatePositionData {
-    pub file: String,
+pub struct TemplatePosData {
+    pub file: Rc<str>,
     pub span: Option<Span>,
 }
 
@@ -36,21 +37,39 @@ pub enum TemplateToken {
     Comma(Span),
     BracketOpen(Span),
     BracketClose(Span),
-    Equals(Span),
+    ParensOpen(Span),
+    ParensClose(Span),
     Whitespace(Span),
     If(Span),
     Else(Span),
     For(Span),
     In(Span),
     EndIf(Span),
+    QuestionMark(Span),
+    Range(Span),
     EndElse(Span),
     EndFor(Span),
     NewLine(Span),
     Block(Span),
     EndBlock(Span),
     Extends(Span),
-    Date(Span),
     Skip(Span),
+
+    Plus(Span),
+    Minus(Span),
+    Star(Span),
+    Slash(Span),
+    Percent(Span),
+
+    EqualEqual(Span),
+    BangEqual(Span),
+    LessThan(Span),
+    LessThanEqual(Span),
+    GreaterThan(Span),
+    GreaterThanEqual(Span),
+
+    AndAnd(Span),
+    OrOr(Span),
 }
 
 #[derive(Debug, PartialEq, Clone)]
@@ -69,15 +88,33 @@ pub enum TemplateTokenTyp {
     EndBlock,
     Extends,
     NewLine,
+    QuestionMark,
+    Range,
     Whitespace,
     Dot,
     Comma,
-    Date,
-    Equals,
     BracketOpen,
     BracketClose,
+    ParensOpen,
+    ParensClose,
     Number,
     Skip,
+
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
+
+    EqualEqual,
+    BangEqual,
+    LessThan,
+    LessThanEqual,
+    GreaterThan,
+    GreaterThanEqual,
+
+    AndAnd,
+    OrOr,
 }
 
 impl TemplateToken {
@@ -99,16 +136,31 @@ impl TemplateToken {
             Token::Block(_) => Typ::Block,
             Token::BracketOpen(_) => Typ::BracketOpen,
             Token::BracketClose(_) => Typ::BracketClose,
+            Token::ParensOpen(_) => Typ::ParensOpen,
+            Token::ParensClose(_) => Typ::ParensClose,
+            Token::QuestionMark(_) => Typ::QuestionMark,
+            Token::Range(_) => Typ::Range,
             Token::EndBlock(_) => Typ::EndBlock,
             Token::Extends(_) => Typ::Extends,
             Token::NewLine(_) => Typ::NewLine,
             Token::Whitespace(_) => Typ::Whitespace,
             Token::Dot(_) => Typ::Dot,
             Token::Comma(_) => Typ::Comma,
-            Token::Date(_) => Typ::Date,
-            Token::Equals(_) => Typ::Equals,
             Token::Literal(_) => Typ::Literal,
             Token::Skip(_) => Typ::Skip,
+            Token::Plus(_) => Typ::Plus,
+            Token::Minus(_) => Typ::Minus,
+            Token::Star(_) => Typ::Star,
+            Token::Slash(_) => Typ::Slash,
+            Token::Percent(_) => Typ::Percent,
+            Token::EqualEqual(_) => Typ::EqualEqual,
+            Token::BangEqual(_) => Typ::BangEqual,
+            Token::LessThan(_) => Typ::LessThan,
+            Token::LessThanEqual(_) => Typ::LessThanEqual,
+            Token::GreaterThan(_) => Typ::GreaterThan,
+            Token::GreaterThanEqual(_) => Typ::GreaterThanEqual,
+            Token::AndAnd(_) => Typ::AndAnd,
+            Token::OrOr(_) => Typ::OrOr,
         }
     }
 
@@ -119,24 +171,82 @@ impl TemplateToken {
             | Self::Identifier(span)
             | Self::Dot(span)
             | Self::Comma(span)
-            | Self::Equals(span)
             | Self::Whitespace(span)
             | Self::If(span)
             | Self::Else(span)
             | Self::For(span)
             | Self::In(span)
+            | Self::QuestionMark(span)
+            | Self::Range(span)
             | Self::EndIf(span)
             | Self::BracketOpen(span)
             | Self::BracketClose(span)
+            | Self::ParensOpen(span)
+            | Self::ParensClose(span)
             | Self::EndElse(span)
             | Self::EndFor(span)
             | Self::NewLine(span)
             | Self::Block(span)
             | Self::EndBlock(span)
-            | Self::Date(span)
             | Self::Extends(span)
-            | Self::Literal(span) => span,
-            Self::Skip(span) => span,
+            | Self::Literal(span)
+            | Self::Plus(span)
+            | Self::Minus(span)
+            | Self::Star(span)
+            | Self::Slash(span)
+            | Self::Percent(span)
+            | Self::EqualEqual(span)
+            | Self::BangEqual(span)
+            | Self::LessThan(span)
+            | Self::LessThanEqual(span)
+            | Self::GreaterThan(span)
+            | Self::GreaterThanEqual(span)
+            | Self::AndAnd(span)
+            | Self::OrOr(span)
+            | Self::Skip(span) => span,
+        }
+    }
+
+    pub fn span_owned(self) -> Span {
+        match self {
+            Self::Text(span)
+            | Self::Number(span)
+            | Self::Identifier(span)
+            | Self::Dot(span)
+            | Self::Comma(span)
+            | Self::Whitespace(span)
+            | Self::If(span)
+            | Self::Else(span)
+            | Self::For(span)
+            | Self::In(span)
+            | Self::QuestionMark(span)
+            | Self::Range(span)
+            | Self::EndIf(span)
+            | Self::BracketOpen(span)
+            | Self::BracketClose(span)
+            | Self::ParensOpen(span)
+            | Self::ParensClose(span)
+            | Self::EndElse(span)
+            | Self::EndFor(span)
+            | Self::NewLine(span)
+            | Self::Block(span)
+            | Self::EndBlock(span)
+            | Self::Extends(span)
+            | Self::Literal(span)
+            | Self::Plus(span)
+            | Self::Minus(span)
+            | Self::Star(span)
+            | Self::Slash(span)
+            | Self::Percent(span)
+            | Self::EqualEqual(span)
+            | Self::BangEqual(span)
+            | Self::LessThan(span)
+            | Self::LessThanEqual(span)
+            | Self::GreaterThan(span)
+            | Self::GreaterThanEqual(span)
+            | Self::AndAnd(span)
+            | Self::OrOr(span)
+            | Self::Skip(span) => span,
         }
     }
 
@@ -147,17 +257,36 @@ impl TemplateToken {
     pub fn end(&self) -> usize {
         self.span().end
     }
+
+    pub fn as_binary_operator(&self) -> Option<BinaryOperator> {
+        match self {
+            Self::Plus(_) => Some(BinaryOperator::Addition),
+            Self::Minus(_) => Some(BinaryOperator::Subtraction),
+            Self::Star(_) => Some(BinaryOperator::Multiplication),
+            Self::Slash(_) => Some(BinaryOperator::Division),
+            Self::Percent(_) => Some(BinaryOperator::Modulo),
+            Self::EqualEqual(_) => Some(BinaryOperator::Equal),
+            Self::BangEqual(_) => Some(BinaryOperator::NotEqual),
+            Self::LessThan(_) => Some(BinaryOperator::LessThan),
+            Self::LessThanEqual(_) => Some(BinaryOperator::LessThanEqual),
+            Self::GreaterThan(_) => Some(BinaryOperator::MoreThan),
+            Self::GreaterThanEqual(_) => Some(BinaryOperator::MoreThanEqual),
+            Self::AndAnd(_) => Some(BinaryOperator::And),
+            Self::OrOr(_) => Some(BinaryOperator::Or),
+            _ => None,
+        }
+    }
 }
 
 // === Template lexer
 pub struct TemplateLexer<'a> {
-    file_path: &'a str,
+    file_path: Rc<str>,
     input: &'a str,
     newlines: Vec<usize>,
 }
 
 impl<'a> TemplateLexer<'a> {
-    pub fn lex(file_path: &'a str, input: &'a str) -> TemplateParser<'a> {
+    pub fn lex(file_path: Rc<str>, input: &'a str) -> TemplateParser<'a> {
         use TemplateToken::*;
 
         let mut lexer = TemplateLexer {
@@ -174,6 +303,13 @@ impl<'a> TemplateLexer<'a> {
 
         while cursor < input.len() {
             let rest = &input[cursor..];
+
+            if rest.starts_with("//") {
+                cursor += 2;
+                while cursor < input.len() && input.as_bytes()[cursor] != b'\n' {
+                    cursor += 1;
+                }
+            }
 
             if rest.starts_with("{{") {
                 if text_start < cursor {
@@ -211,8 +347,7 @@ impl<'a> TemplateLexer<'a> {
             input: lexer.input,
             newlines: lexer.newlines,
             blocks: HashMap::new(),
-            tokens,
-            cursor: 0,
+            stream: TokenStream::new(tokens),
         }
     }
 
@@ -228,7 +363,6 @@ impl<'a> TemplateLexer<'a> {
             ("endFor", EndFor),
             ("endIf", EndIf),
             ("block", Block),
-            ("date", Date),
             ("skip", Skip),
             ("else", Else),
             ("for", For),
@@ -245,41 +379,55 @@ impl<'a> TemplateLexer<'a> {
         while cursor < end {
             let rest = &input[cursor..];
 
+            let single = |token: fn(Span) -> TemplateToken| {
+                (token(Span::from_double(cursor, cursor + 1)), 1)
+            };
+            let double = |token: fn(Span) -> TemplateToken| {
+                (token(Span::from_double(cursor, cursor + 2)), 2)
+            };
+
             if let Some((token, length)) =
                 match rest.chars().next().expect("non-empty rest invariant") {
-                    '.' => Some((Dot(Span::from_double(cursor, cursor + 1)), 1)),
-                    ',' => Some((Comma(Span::from_double(cursor, cursor + 1)), 1)),
-                    '[' => Some((BracketOpen(Span::from_double(cursor, cursor + 1)), 1)),
-                    ']' => Some((BracketClose(Span::from_double(cursor, cursor + 1)), 1)),
+                    '.' => Some(single(Dot)),
+                    ',' => Some(single(Comma)),
+                    '[' => Some(single(BracketOpen)),
+                    ']' => Some(single(BracketClose)),
+                    '(' => Some(single(ParensOpen)),
+                    ')' => Some(single(ParensClose)),
+                    '+' => Some(single(Plus)),
+                    '-' => Some(single(Minus)),
+                    '*' => Some(single(Star)),
+                    '/' => Some(single(Slash)),
+                    '%' => Some(single(Percent)),
+                    '=' if (rest.starts_with("==")) => Some(double(EqualEqual)),
+                    '<' if (rest.starts_with("<=")) => Some(double(LessThanEqual)),
+                    '<' => Some(single(LessThan)),
+                    '>' if (rest.starts_with(">=")) => Some(double(GreaterThanEqual)),
+                    '>' => Some(single(GreaterThan)),
+                    '&' if (rest.starts_with("&&")) => Some(double(AndAnd)),
+                    '|' if (rest.starts_with("||")) => Some(double(OrOr)),
 
                     '\n' => {
                         let next = cursor + 1;
                         self.newlines.push(next);
-
-                        Some((NewLine(Span::from_double(cursor, next)), 1))
+                        Some(single(NewLine))
                     }
 
                     ' ' => {
                         let length = rest.chars().take_while(|&c| c == ' ').count();
-
                         Some((
                             Whitespace(Span::from_double(cursor, cursor + length)),
                             length,
                         ))
                     }
 
-                    '=' => {
-                        let length = rest.chars().take_while(|&c| c == '=').count();
-
-                        Some((Equals(Span::from_double(cursor, cursor + length)), length))
-                    }
                     '"' => {
                         let start = cursor + 1;
-                        let Some(path_len) = input[start..end].find("\"") else {
-                            // Not closed
+                        let Some(path_len) = input[start..end].find('"') else {
                             tokens.push(Literal(Span::from_double(start, input.len())));
                             break;
                         };
+
                         start_ident = cursor;
                         Some((
                             Literal(Span::from_double(start, start + path_len)),
@@ -350,8 +498,52 @@ impl<'a> TemplateLexer<'a> {
 
         if text.bytes().all(|c| c.is_ascii_digit()) {
             tokens.push(TemplateToken::Number(span));
+        } else if text.ends_with('?') {
+            let literal_span = Span::from_double(span.start, span.end - 1);
+            let question_mark_span = Span::from_single(span.end);
+
+            tokens.push(TemplateToken::Identifier(literal_span));
+            tokens.push(TemplateToken::QuestionMark(question_mark_span));
         } else {
             tokens.push(TemplateToken::Identifier(span));
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct TokenStream {
+    tokens: Vec<TemplateToken>,
+    pub cursor: usize,
+}
+
+impl TokenStream {
+    pub fn new(tokens: Vec<TemplateToken>) -> Self {
+        Self { tokens, cursor: 0 }
+    }
+
+    pub fn peek(&self) -> Option<&TemplateToken> {
+        self.tokens.get(self.cursor)
+    }
+
+    pub fn next(&mut self) -> Option<&TemplateToken> {
+        let index = self.cursor;
+        self.cursor += 1;
+        self.tokens.get(index)
+    }
+
+    pub fn skip(&mut self, count: usize) {
+        self.cursor += count;
+    }
+
+    pub fn position(&self) -> usize {
+        self.cursor
+    }
+
+    pub fn try_consume(&mut self, expected: TemplateTokenTyp) -> Option<&TemplateToken> {
+        if self.peek()?.typ() == expected {
+            self.next()
+        } else {
+            None
         }
     }
 }

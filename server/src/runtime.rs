@@ -20,7 +20,7 @@ use crate::runtime::{
         sighandlers::{self},
     },
     server::{error::ServerError, router::Router, server::HttpServer},
-    templating::context::Context,
+    templating::{context::Context, template::Template},
 };
 
 #[cfg(generated)]

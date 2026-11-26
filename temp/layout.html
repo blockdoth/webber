@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<head>
+  <title>Blockdoth</title>
+  {{block meta}} 
+      
+  {{endBlock}}    
+
+    <!-- global js -->
+  
+    {{if hotreload}}
+    <script>
+      const ws = new WebSocket("ws://127.0.0.1:4000/ws");
+      ws.onopen = () => console.log("Websocket connected!");
+      ws.onmessage = (event) => {
+        if ( event.data == "reload" ) {
+          window.location.reload();
+        };
+      }
+      </script>
+    {{endIf}}  
+    
+    <script>
+      function prefetch(a) {
+        console.log("prefetch", a.href);        
+        let l = document.createElement("link");
+        l.rel = "prefetch";
+        l.href = a.href;
+        document.head.appendChild(l);
+        a.onmouseenter = null;
+      }
+    </script>
+    
+    <!-- local js -->
+    {{block js}} 
+      
+    {{endBlock}}    
+    <!-- global css -->
+    <style>
+
+      @font-face {
+        font-family: 'JetBrains Mono';
+        src: url('/fonts/JetBrainsMono-Regular.woff2') format('woff2');
+      }
+      @font-face {
+        font-family: 'Future Mono';
+        src: url('/fonts/TestTheFutureMono-Black.otf') format('opentype');
+      }
+      * {
+        margin: 0px;
+        padding: 0px;
+        font-family: 'JetBrains Mono', monospace;
+      }
+
+      html {
+        height: 100%;
+        --white: white;
+        --black: #101214;
+        --light-black: #282828;
+        --gray: gray;
+        --blue: #738d82;
+      }
+
+      body {
+        background-color: var(--black);
+        color: var(--white);
+        height: 100%;    
+      }
+      
+      a {
+        text-decoration:none;
+        color: var(--white);
+      }
+
+      h1, h2, h3 {
+        /* padding-top: 1rem; */
+        margin-top: -0.4rem;
+        padding-bottom: 0.2rem;
+        font-family: 'Future Mono', monospace;
+      }
+      
+      ul {
+        padding-left: 1rem;
+        list-style: none;
+      }
+      
+      ol {
+        padding-left: 2.7rem;
+      }
+
+      ul li:before {
+        content: '> ';
+      }
+      hr {
+        margin-top: 0.3rem;
+        margin-bottom: 0.3rem;
+      } 
+
+      .link {
+        color: var(--blue);
+      }
+      .container {
+        min-height: 100%;
+        display: grid;
+        grid-template-rows: auto 1fr auto;  
+        container-type: inline-size;
+      }
+
+      .logo {
+        height: 100%;
+      }
+      .logo_placeholder {
+        height: 4rem;
+        aspect-ratio: 1;
+        padding-inline: 5px;
+      }      
+
+      .nav {
+        border-color: var(--white);
+        border-bottom: 2px solid var(--white);
+        display: flex;
+        margin-top: 10px;
+        gap: 1rem;       
+        font-size: 1.2rem;
+        white-space: nowrap;
+      }
+      
+      .nav_button {
+        color: var(--white);
+        align-content: center;      
+        margin: 5px;   
+        padding: 5px;
+      }
+      
+      .nav_pages {
+        align-content: end;      
+        padding-bottom: 5px;   
+      }
+
+      .blockdoth {
+        font-size: 50px;
+        color: var(--white);
+        text-decoration:none;        
+        padding-inline:10px;   
+        font-family: 'Future Mono', monospace;
+      }  
+      .nav_button:hover, .blockdoth:hover {
+        color: var(--black);
+        background-color: var(--white);
+      }     
+      
+      .active {
+        color: var(--black);
+        background-color: var(--white);
+      }
+
+      .logo_container {
+        display: inline-flex;
+        text-decoration: none;
+        align-content: end;      
+        align-items: bottom;         
+
+      }
+
+      .content {
+        width: min(70em, calc(100% - 2rem));
+        margin-inline: auto;
+        margin-top: 1rem;
+      }
+
+      .background {
+        background-image: radial-gradient( var(--light-black) 1.1px, transparent 1.2px);
+        background-size: 15px 15px;     
+      }
+
+      .footer {
+        display: flex;
+        justify-content: center;
+        align-items: center;        
+        gap: 3rem;
+        
+        font-size: 0.8rem;
+        color: var(--gray);
+        padding-top: 5px;
+      }
+
+      .panel {
+        background-color: var(--black);
+        margin: 10px;
+        padding: 20px;
+        border: 1px solid var(--white);
+        /* min-width: 0; */
+      }
+      @media (max-width: 996px) {
+        .nav  {
+            display: block;
+            border-bottom: 0px;
+            align-items: center;
+          }
+        .nav_pages {
+          padding-top: 12px;
+          margin-left: -5px;
+          border-bottom: 2px solid var(--white);
+          font-size: 1.8rem;
+          display: flex;
+          justify-content: center;      
+          padding-bottom: 0;       
+        }
+
+        .nav_button {
+          margin-bottom: 0px;
+        }
+
+        .logo_container {
+          display: flex;
+          justify-content: center;
+        }
+        .logo_placeholder {
+          display: none;
+        }
+        .blockdoth {
+          font-size: 100px;
+        }
+        .content {
+          width: calc(100% - 1rem);
+          margin-top: 2rem;
+        }
+        .footer {
+          font-size: 1.2rem;
+        }
+
+        body {
+          font-size: 1.7em;
+        }
+      
+        h1 {
+          font-size: 4rem;
+        }
+      
+        h2 {
+          font-size: 3rem;
+        }
+      
+        h3 {
+          font-size: 1.5rem;
+        }
+      }
+
+    </style>
+    <!-- local css -->
+    {{block css}} 
+      
+    {{endBlock}}
+
+
+    
+</head>
+
+<body>
+    <div class="container">
+      <div class="nav">
+        <a href="/home" class="logo_container">
+          <div class = "logo_placeholder">
+            <img src="/images/faxger.png" class="logo"decoding="async"fetchpriority="low">
+          </div>
+          <div class="blockdoth {{if current_page_url == "/home" }} active {{endIf}}">
+            blockdoth
+          </div>
+        </a>
+        <div class="nav_pages">
+
+          {{for page in pages-static}}
+            <a href="{{page.url}}" onmouseenter="prefetch(this)" class="nav_button {{if page.url == current_page_url }} active {{endIf}}" >~/{{page.name}}</a>
+          {{endFor}}
+        </div>
+      </div>
+
+      <div class="background">
+        <div class="content">
+          {{block body}} 
+          <!-- Main content -->
+          {{endBlock}}
+        </div>
+      </div>
+      
+      <hr>
+      <div class="footer">
+        <span>© 2026-{{date now "year"}} blockdoth</span>
+
+        <span>
+          Powered by <a class="link" href="https://github.com/blockdoth/webber/">webber</a>,
+          version: <a class="link" href="https://github.com/blockdoth/webber/commit/{{git_hash_long}}">{{git_hash_short}}</a>
+        </span>
+      </div>
+    </div>
+    {{block popup}} 
+
+    {{endBlock}}
+</body>
