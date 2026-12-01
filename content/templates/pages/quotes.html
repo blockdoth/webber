@@ -1,0 +1,61 @@
+{{extends "content/templates/layout.html"}}
+
+{{block css}}
+<style>
+  .quote_quote {
+    background-color: var(--light-black);
+    margin: 0px;
+    padding: 10px;
+    /* border: 1px solid white; */
+    font-size: 1.2rem;
+
+  }
+  .quote_container {
+    color: var(--white);
+    margin-bottom: 15px;
+  }
+  .quote_container_container {
+    margin-top: 10px;
+    padding: 10px;
+  }
+
+  .quote_author {
+    font-size: 15px;
+    text-align: right;
+    padding-top: 5px;
+    /* font-style: italic; */
+    font-family: 'Future Mono', monospace;
+
+  }
+  @media (max-width: 996px) {
+    .home-quote_quote  {
+      font-size: 2rem;
+    }
+  }
+
+</style>
+{{endBlock}}
+
+{{block body}}
+    <div class ="panel">
+      Quotes I like in no particulair order
+
+    </div>
+    <div class="quote_container_container">
+
+    {{for quote in quotes}}
+      <div class="quote_container">
+        <div class="quote_quote">
+          "{{quote.quote}}"
+        </div>
+
+        <div class="quote_author">
+          ~ {{quote.author}}{{if quote.source? }}, {{quote.source}}{{endIf}}
+        </div>
+      </div>
+    {{endFor}}
+  </div>
+
+
+
+{{endBlock}}

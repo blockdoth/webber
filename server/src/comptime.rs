@@ -181,7 +181,7 @@ fn gen_imports(out: &mut String) {
     out.push_str("use crate::runtime::assets::asset::AssetData;\n");
     out.push_str("use crate::runtime::assets::asset::Asset;\n");
     out.push_str("use crate::runtime::assets::trie::Trie;\n");
-    out.push_str("use crate::runtime::templating::template::Template;\n");
+    out.push_str("use crate::runtime::templating::render::Template;\n");
     out.push_str("use crate::runtime::templating::error::TemplateError;\n");
     out.push_str("use crate::runtime::markdown::parser::MarkdownParser;\n");
     out.push_str("use crate::runtime::config::config::DynamicRouteConfig;\n");

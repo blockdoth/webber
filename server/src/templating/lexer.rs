@@ -61,12 +61,14 @@ pub enum TemplateToken {
     Slash(Span),
     Percent(Span),
 
+    Equals(Span),
     EqualEqual(Span),
     BangEqual(Span),
     LessThan(Span),
     LessThanEqual(Span),
     GreaterThan(Span),
     GreaterThanEqual(Span),
+    Let(Span),
 
     AndAnd(Span),
     OrOr(Span),
@@ -106,6 +108,7 @@ pub enum TemplateTokenTyp {
     Slash,
     Percent,
 
+    Equals,
     EqualEqual,
     BangEqual,
     LessThan,
@@ -115,6 +118,7 @@ pub enum TemplateTokenTyp {
 
     AndAnd,
     OrOr,
+    Let,
 }
 
 impl TemplateToken {
@@ -153,6 +157,7 @@ impl TemplateToken {
             Token::Star(_) => Typ::Star,
             Token::Slash(_) => Typ::Slash,
             Token::Percent(_) => Typ::Percent,
+            Token::Equals(_) => Typ::Equals,
             Token::EqualEqual(_) => Typ::EqualEqual,
             Token::BangEqual(_) => Typ::BangEqual,
             Token::LessThan(_) => Typ::LessThan,
@@ -161,6 +166,7 @@ impl TemplateToken {
             Token::GreaterThanEqual(_) => Typ::GreaterThanEqual,
             Token::AndAnd(_) => Typ::AndAnd,
             Token::OrOr(_) => Typ::OrOr,
+            Token::Let(_) => Typ::Let,
         }
     }
 
@@ -196,6 +202,7 @@ impl TemplateToken {
             | Self::Slash(span)
             | Self::Percent(span)
             | Self::EqualEqual(span)
+            | Self::Equals(span)
             | Self::BangEqual(span)
             | Self::LessThan(span)
             | Self::LessThanEqual(span)
@@ -203,6 +210,7 @@ impl TemplateToken {
             | Self::GreaterThanEqual(span)
             | Self::AndAnd(span)
             | Self::OrOr(span)
+            | Self::Let(span)
             | Self::Skip(span) => span,
         }
     }
@@ -238,6 +246,7 @@ impl TemplateToken {
             | Self::Star(span)
             | Self::Slash(span)
             | Self::Percent(span)
+            | Self::Equals(span)
             | Self::EqualEqual(span)
             | Self::BangEqual(span)
             | Self::LessThan(span)
@@ -246,6 +255,7 @@ impl TemplateToken {
             | Self::GreaterThanEqual(span)
             | Self::AndAnd(span)
             | Self::OrOr(span)
+            | Self::Let(span)
             | Self::Skip(span) => span,
         }
     }
@@ -304,11 +314,10 @@ impl<'a> TemplateLexer<'a> {
         while cursor < input.len() {
             let rest = &input[cursor..];
 
-            if rest.starts_with("//") {
-                cursor += 2;
-                while cursor < input.len() && input.as_bytes()[cursor] != b'\n' {
-                    cursor += 1;
-                }
+            if rest.starts_with("<!--")
+                && let Some(comment_len) = rest.find("-->")
+            {
+                cursor += comment_len;
             }
 
             if rest.starts_with("{{") {
@@ -366,6 +375,7 @@ impl<'a> TemplateLexer<'a> {
             ("skip", Skip),
             ("else", Else),
             ("for", For),
+            ("let", Let),
             ("if", If),
             ("in", In),
         ];
@@ -388,6 +398,7 @@ impl<'a> TemplateLexer<'a> {
 
             if let Some((token, length)) =
                 match rest.chars().next().expect("non-empty rest invariant") {
+                    '.' if (rest.starts_with("..")) => Some(double(Range)),
                     '.' => Some(single(Dot)),
                     ',' => Some(single(Comma)),
                     '[' => Some(single(BracketOpen)),
@@ -400,6 +411,7 @@ impl<'a> TemplateLexer<'a> {
                     '/' => Some(single(Slash)),
                     '%' => Some(single(Percent)),
                     '=' if (rest.starts_with("==")) => Some(double(EqualEqual)),
+                    '=' => Some(single(Equals)),
                     '<' if (rest.starts_with("<=")) => Some(double(LessThanEqual)),
                     '<' => Some(single(LessThan)),
                     '>' if (rest.starts_with(">=")) => Some(double(GreaterThanEqual)),

@@ -1,6 +1,7 @@
 pub mod context;
 pub mod error;
+pub mod eval;
 pub mod lexer;
 pub mod parser;
-pub mod template;
+pub mod render;
 pub mod values;

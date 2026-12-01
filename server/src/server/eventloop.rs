@@ -174,12 +174,12 @@ impl HttpServer {
         Ok(())
     }
 
-    fn route_request(
+    fn route_request<'a>(
         &mut self,
         header: &HttpRequestHeader,
         body: AssetData,
         stream: &mut TcpStream,
-        router: &mut Router,
+        router: &mut Router<'a>,
         template_cache: &mut HashMap<String, String>,
     ) -> Result<(), HttpServerError> {
         let path = router.string_cache.intern(header.path);

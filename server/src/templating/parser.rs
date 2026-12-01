@@ -1,17 +1,13 @@
 use crate::runtime::markdown::Span;
-use crate::runtime::misc::date::DateFormat;
 use crate::runtime::templating::error::{TemplateError, TemplateErrorMsg};
-use crate::runtime::templating::lexer::TemplateTokenTyp::{Literal, Whitespace};
 use crate::runtime::templating::lexer::TokenStream;
 use crate::runtime::templating::lexer::{TemplateInfo, TemplatePosData};
 use crate::runtime::templating::lexer::{TemplateLexer, TemplateToken, TemplateTokenTyp};
-use crate::runtime::templating::template::Template;
-use crate::runtime::templating::values::TemplateValue;
+use crate::runtime::templating::render::Template;
 use std::collections::HashMap;
 use std::fmt::Debug;
 
 use std::rc::Rc;
-use std::string::ParseError;
 use std::time::SystemTime;
 use std::vec;
 
@@ -78,6 +74,7 @@ pub enum TemplateExpr {
     Variable(String),
     Field {
         parent: Box<TemplateNode>,
+        parent_name: String,
         name: String,
         optional: bool,
     },
@@ -87,8 +84,8 @@ pub enum TemplateExpr {
     },
     Range {
         parent: Box<TemplateNode>,
-        start: Box<TemplateNode>,
-        end: Box<TemplateNode>,
+        start: Option<Box<TemplateNode>>,
+        end: Option<Box<TemplateNode>>,
     },
     BinaryOp {
         op: BinaryOperator,
@@ -99,7 +96,6 @@ pub enum TemplateExpr {
         op: UnaryOperator,
         operand: Box<TemplateNode>,
     },
-
     Function {
         name: BuildInFunction,
         args: Vec<TemplateNode>,
@@ -108,20 +104,31 @@ pub enum TemplateExpr {
 
 #[derive(Debug, Clone)]
 pub enum BuildInFunction {
-    Date,
+    DateString,
+    DateNumber,
+    Len,
+    Sort,
 }
 
 impl BuildInFunction {
-    fn parse(input: &str) -> Result<Self, TemplateError> {
-        match input.as_ref() {
-            "date" => Ok(BuildInFunction::Date),
-            _ => todo!(),
+    fn parse(input: &str) -> Option<Self> {
+        use BuildInFunction::*;
+        match input {
+            "date" => Some(DateString),
+            "date_num" => Some(DateNumber),
+            "len" => Some(Len),
+            "sort" => Some(Sort),
+            _ => None,
         }
     }
 
     fn arity(&self) -> usize {
+        use BuildInFunction::*;
         match self {
-            BuildInFunction::Date => 2,
+            DateString => 2,
+            DateNumber => 2,
+            Len => 1,
+            Sort => 2,
         }
     }
 }
@@ -142,6 +149,11 @@ pub enum TemplateStatement {
     Block {
         ident: String,
         body: Vec<TemplateNode>,
+    },
+    Assingment {
+        name: String,
+        value: Box<TemplateNode>,
+        rest: Vec<TemplateNode>,
     },
 }
 
@@ -269,6 +281,7 @@ impl TemplateParser<'_> {
             }
 
             let nodes = match next_token {
+                Let(_) => self.parse_assignment()?,
                 If(_) => self.parse_if()?,
                 For(_) => self.parse_for()?,
                 Block(_) => self.parse_block()?,
@@ -295,7 +308,7 @@ impl TemplateParser<'_> {
                 tok => {
                     return Err(self.error(
                         TemplateErrorMsg::DidNotExpectToken(tok.typ()),
-                        self.range_to_position(tok.start() - 1, tok.end() - 1),
+                        self.range_to_position(tok.start(), tok.end()),
                     ));
                 }
             };
@@ -339,6 +352,28 @@ impl TemplateParser<'_> {
         }
 
         Ok(self.stream.next().unwrap().span().clone())
+    }
+
+    fn parse_assignment(&mut self) -> Result<TemplateNode, TemplateError> {
+        use TemplateTokenTyp::*;
+        let start_tok = self.consume(Let)?;
+        self.consume(Whitespace)?;
+        let name_span = self.consume(Identifier)?;
+        let name = name_span.to_str(self.input).to_string();
+        self.stream.try_consume(Whitespace);
+        self.consume(Equals)?;
+        self.stream.try_consume(Whitespace);
+
+        let value = Box::new(self.parse_expression()?);
+        let rest = self.parse_until(&[EndBlock])?; // TODO, migth cause problems in the future
+        // self.show_next_n_tokens(3);
+        Ok(TemplateNode {
+            pos: self.range_to_position(
+                start_tok.start,
+                value.pos.span.clone().expect("invariant").end,
+            ),
+            typ: TemplateNodeTyp::Statement(TemplateStatement::Assingment { name, value, rest }),
+        })
     }
 
     fn parse_if(&mut self) -> Result<TemplateNode, TemplateError> {
@@ -509,13 +544,13 @@ impl TemplateParser<'_> {
             Some(Identifier) => self.parse_var(),
             Some(Number) => self.parse_number(),
             Some(Literal) => self.parse_literal(),
-            Some(typ) => Err(TemplateError::new(
+            Some(typ) => Err(self.error(
                 TemplateErrorMsg::UnexpectedTokenOptions(typ, vec![Identifier, Number, Literal]),
                 self.position_from_span(token.unwrap().clone().span_owned()),
             )),
             None => Err(TemplateError::new(
                 TemplateErrorMsg::UnexpectedEOF,
-               self.position_at_eof(),
+                self.position_at_eof(),
             )),
         }
     }
@@ -531,7 +566,7 @@ impl TemplateParser<'_> {
         }
         Ok(parent)
     }
-    
+
     fn parse_var(&mut self) -> Result<TemplateNode, TemplateError> {
         let ident_span = self.consume(TemplateTokenTyp::Identifier)?;
         let ident_str = ident_span.to_str(self.input).to_string();
@@ -554,16 +589,19 @@ impl TemplateParser<'_> {
         Ok(node)
     }
 
-
-
     fn parse_function(&mut self, callee: TemplateNode) -> Result<TemplateNode, TemplateError> {
         let pos = callee.pos.clone();
-        
+
         let TemplateNodeTyp::Expr(TemplateExpr::Variable(name)) = callee.typ else {
             todo!()
         };
 
-        let name = BuildInFunction::parse(&name)?;
+        let Some(name) = BuildInFunction::parse(&name) else {
+            Err(self.error(
+                TemplateErrorMsg::BuildInFunctionNotFound(name),
+                self.position_from_span(pos.span.expect("I think")),
+            ))?
+        };
 
         self.consume(TemplateTokenTyp::ParensOpen)?;
 
@@ -587,16 +625,19 @@ impl TemplateParser<'_> {
         let last_tok = self.consume(TemplateTokenTyp::ParensClose)?;
 
         if name.arity() != args.len() {
-            return Err(self.error(
+            Err(self.error(
                 TemplateErrorMsg::ArityError(name.arity(), args.len()),
-                self.span_to_position(Span::from_double(pos.span.expect("todo").start, last_tok.end)),
-            ))?            
+                self.span_to_position(Span::from_double(
+                    pos.span.expect("todo").start,
+                    last_tok.end,
+                )),
+            ))
+        } else {
+            Ok(TemplateNode {
+                typ: TemplateNodeTyp::Expr(TemplateExpr::Function { name, args }),
+                pos,
+            })
         }
-
-        Ok(TemplateNode {
-            typ: TemplateNodeTyp::Expr(TemplateExpr::Function { name, args }),
-            pos,
-        })
     }
 
     fn parse_field_access(&mut self, parent: TemplateNode) -> Result<TemplateNode, TemplateError> {
@@ -605,11 +646,10 @@ impl TemplateParser<'_> {
         let name_span = self.consume(TemplateTokenTyp::Identifier)?;
         let name = name_span.to_str(self.input).to_owned();
 
-        let pos = if let Some(parent_span) = parent.pos.span.as_ref() {
-            self.position_from_span(Span::from_double(parent_span.start, name_span.end))
-        } else {
-            self.position_from_self()
-        };
+        let parent_span = parent.pos.span.clone().expect("invariant"); // TODO remove clone
+        let parent_name = parent_span.to_str(self.input).to_string();
+
+        let pos = self.position_from_span(Span::from_double(parent_span.start, name_span.end));
 
         let optional = self
             .stream
@@ -619,6 +659,7 @@ impl TemplateParser<'_> {
         Ok(TemplateNode {
             typ: TemplateNodeTyp::Expr(TemplateExpr::Field {
                 parent: Box::new(parent),
+                parent_name,
                 name,
                 optional,
             }),
@@ -632,10 +673,16 @@ impl TemplateParser<'_> {
     ) -> Result<TemplateNode, TemplateError> {
         self.consume(TemplateTokenTyp::BracketOpen)?;
 
+        if let Some(tok) = self.stream.peek().map(TemplateToken::typ)
+            && tok == TemplateTokenTyp::Range
+        {
+            return self.parse_range(parent, None);
+        }
+
         let start = self.parse_expression()?;
 
         match self.stream.peek().map(TemplateToken::typ) {
-            Some(TemplateTokenTyp::Range) => self.parse_range(parent, start),
+            Some(TemplateTokenTyp::Range) => self.parse_range(parent, Some(start)),
             Some(TemplateTokenTyp::BracketClose) => self.parse_index(parent, start),
             _ => {
                 let token = self.stream.peek().unwrap();
@@ -669,11 +716,15 @@ impl TemplateParser<'_> {
     fn parse_range(
         &mut self,
         parent: TemplateNode,
-        start: TemplateNode,
+        start: Option<TemplateNode>,
     ) -> Result<TemplateNode, TemplateError> {
         self.consume(TemplateTokenTyp::Range)?;
 
-        let end_expr = self.parse_expression()?;
+        let end_expr = if let Ok(expr) = self.parse_expression() {
+            Some(Box::from(expr))
+        } else {
+            None
+        };
         let end = self.consume(TemplateTokenTyp::BracketClose)?;
 
         let pos = self.range_to_position(parent.pos.span.as_ref().unwrap().start, end.end);
@@ -681,8 +732,8 @@ impl TemplateParser<'_> {
         Ok(TemplateNode {
             typ: TemplateNodeTyp::Expr(TemplateExpr::Range {
                 parent: Box::new(parent),
-                start: Box::new(start),
-                end: Box::new(end_expr),
+                start: start.map(Box::new),
+                end: end_expr,
             }),
             pos,
         })

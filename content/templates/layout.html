@@ -268,7 +268,7 @@
         </a>
         <div class="nav_pages">
 
-          {{for page in pages-static}}
+          {{for page in pages_static}}
             <a href="{{page.url}}" onmouseenter="prefetch(this)" class="nav_button {{if page.url == current_page_url }} active {{endIf}}" >~/{{page.name}}</a>
           {{endFor}}
         </div>

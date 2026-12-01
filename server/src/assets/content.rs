@@ -19,7 +19,7 @@ use crate::runtime::server::error::ServerError;
 use crate::runtime::server::router::Router;
 use crate::runtime::templating::context::Context;
 use crate::runtime::templating::error::TemplateError;
-use crate::runtime::templating::template::Template;
+use crate::runtime::templating::render::Template;
 use crate::runtime::templating::values::ToTemplateValue;
 
 // === Content ===

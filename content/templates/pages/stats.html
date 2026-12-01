@@ -1,0 +1,49 @@
+{{extends "content/templates/layout.html"}}
+
+{{block css}}
+<style>
+  .stat_entry {
+    color: var(--white);
+    display: flex; 
+    overflow-wrap: anywhere;
+    font-size: 1.5rem;
+  }  
+
+  .url {
+    font-style: italic;
+    color: var(--gray);
+    
+  }  
+
+  .stats {
+    margin-left: auto;
+    padding-right: 10px;
+  }
+  
+  .stats_description {
+    margin-top: 10px;
+  }
+
+</style>
+{{endBlock}}
+
+{{block body}}
+<div class="stats_description panel"> 
+  Last database reset: {{stats.start_time}}
+</div>
+{{for page in stats.pages}}
+
+<div class="stat_entry panel">
+  <a class="url" href="{{page.path}}">{{page.path}}</a>
+  
+  <div class="stats">
+    <p>Total hits:&nbsp{{page.count}}</p>
+    <p>Avg time:&nbsp&nbsp&nbsp{{page.avg}}</p>
+
+  </div>
+
+</div>
+
+{{endFor}}
+
+{{endBlock}}

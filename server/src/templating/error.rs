@@ -10,8 +10,8 @@ use crate::runtime::templating::context::Context;
 use crate::runtime::templating::lexer::{
     Position, TemplateInfo, TemplatePosData, TemplateTokenTyp,
 };
-use crate::runtime::templating::parser::{BinaryOperator, TemplateStatementKind};
-use crate::runtime::templating::template::Template;
+use crate::runtime::templating::parser::BinaryOperator;
+use crate::runtime::templating::render::Template;
 use crate::runtime::templating::values::TemplateValueKind;
 
 #[derive(Debug, Clone)]
@@ -64,21 +64,30 @@ impl TemplateError {
         }
     }
 
-    pub fn enhance_error(self, template: &Template) -> Self {
+    pub fn enhance_error(self, template: &Template, parent: Option<&Template>) -> Self {
+        let origin = if let Some(pos) = &self.pos
+            && pos.file != template.origin_file
+            && let Some(parent) = parent
+        {
+            parent
+        } else {
+            template
+        };
+
         TemplateError {
             typ: self.typ,
             pos: self.pos,
             info: Some(Box::new(TemplateInfo {
-                input: template.input.clone(),
-                newlines: template.newlines.clone(),
-                last_modified: template.last_modified,
+                input: origin.input.clone(),
+                newlines: origin.newlines.clone(),
+                last_modified: origin.last_modified,
             })),
         }
     }
 
     pub fn render_error<'a>(
         &self,
-        error_template: Option<&Template>,
+        error_template: Option<&'a Template>,
         render_buffer: &'a mut String,
     ) -> Cow<'a, str> {
         render_buffer.clear();
@@ -150,7 +159,7 @@ impl TemplateError {
             line,
             code_snippet,
             "",
-            " ".repeat(start_col + 1),
+            " ".repeat(start_col),
             "^".repeat(end.saturating_sub(start_col).max(1)),
             width = gutter_width,
         )
@@ -223,8 +232,15 @@ pub enum TemplateErrorMsg {
     DateFormatNotNumeric(DateFormat),
     WrongIterBindForList,
     UnexpectedEOF,
-    ArityError(usize,usize),
-    BinaryOpNotImplemented(TemplateValueKind, BinaryOperator, TemplateValueKind)
+    ArityError(usize, usize),
+    BinaryOpNotImplemented(TemplateValueKind, BinaryOperator, TemplateValueKind),
+    CanNotIndex(TemplateValueKind, TemplateValueKind),
+    NonNumericDateFormatForDateNum(String),
+    BuildInFunctionNotFound(String),
+    CantIndexNonList(TemplateValueKind),
+    ArgumentOfWrongType(TemplateValueKind, TemplateValueKind, usize),
+    ExpectTruthyFound(TemplateValueKind),
+    CanNotCompare(TemplateValueKind, TemplateValueKind),
 }
 
 impl TemplateErrorMsg {
@@ -237,11 +253,18 @@ impl TemplateErrorMsg {
             | UnknownDateFormat(_)
             | FieldNotFoundOnVariable(_, _)
             | ArityError(_, _)
-            | BinaryOpNotImplemented(_, _,_)
+            | BinaryOpNotImplemented(_, _, _)
             | TemplateValueNotOfExptectedType(_, _)
             | CantCompareTemplateValues(_, _)
             | IndexNotInRange(_, _)
             | DateFormatNotNumeric(_)
+            | CanNotIndex(_, _)
+            | NonNumericDateFormatForDateNum(_)
+            | BuildInFunctionNotFound(_)
+            | ArgumentOfWrongType(_, _, _)
+            | ExpectTruthyFound(_)
+            | CantIndexNonList(_)
+            | CanNotCompare(_, _)
             | CantCompareWithLiteral(_) => Render,
 
             UnexpectedToken(_, _)
@@ -266,14 +289,47 @@ impl Display for TemplateErrorMsg {
             VariableNotFound(var) => {
                 write!(f, "{error_kind}: Variable '{var}' was not found in context")
             }
+            CanNotCompare(a, b) => {
+                write!(f, "{error_kind}: Can not compare {a:?} with {b:?}")
+            }
+            CanNotIndex(val, index) => {
+                write!(f, "{error_kind}: Can not index {val:?} with {index:?}")
+            }
+            ArgumentOfWrongType(expected, actual, index) => {
+                write!(
+                    f,
+                    "{error_kind}: Argument {index} not of the expected type {expected:?}, actual {actual:?}"
+                )
+            }
+            ExpectTruthyFound(found) => {
+                write!(f, "{error_kind}: Expected truthy value, found {found:?}")
+            }
+            CantIndexNonList(found) => {
+                write!(f, "{error_kind}: Expected list value, found {found:?}")
+            }
             ArityError(expected, actual) => {
                 write!(f, "{error_kind}: Expected {expected} args, found {actual}")
             }
+            BuildInFunctionNotFound(name) => {
+                write!(
+                    f,
+                    "{error_kind}: No build in function with name {name} found"
+                )
+            }
+            NonNumericDateFormatForDateNum(format) => {
+                write!(
+                    f,
+                    "{error_kind}: Format {format} is non numeric and can not be used for `date_num()`"
+                )
+            }
 
             BinaryOpNotImplemented(left, op, right) => {
-                write!(f, "{error_kind}: Binary op {op:?} not implemented for {left:?} {op:?} {right:?}")
+                write!(
+                    f,
+                    "{error_kind}: Binary op {op:?} not implemented for {left:?} {op:?} {right:?}"
+                )
             }
-            
+
             DateFormatNotNumeric(date) => {
                 write!(
                     f,
@@ -283,7 +339,7 @@ impl Display for TemplateErrorMsg {
             WrongIterBindForList => {
                 write!(f, "Lists dont support non simple iter binds")
             }
-            FieldNotFoundOnVariable(var, field) => {
+            FieldNotFoundOnVariable(field, var) => {
                 write!(
                     f,
                     "{error_kind}: Field '{field}' was not found on variable '{var}'"

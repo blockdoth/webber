@@ -14,7 +14,7 @@ use crate::runtime::server::server::HttpRequestHeader;
 use crate::runtime::server::string_cache::{InternedString, StringCache};
 use crate::runtime::templating::context::{Context, LocalContext, TemplateContext};
 use crate::runtime::templating::error::TemplateError;
-use crate::runtime::templating::template::Template;
+use crate::runtime::templating::render::Template;
 use crate::runtime::templating::values::{TemplateValue, ToTemplateValue};
 
 // === Router ===
@@ -95,21 +95,21 @@ impl<'a> Router<'a> {
         if let Some(error) = config.error_template {
             router = router.error_page(error)
         };
-        // if let Some(rss) = config.rss_template {
-        //     router = router.rss(rss)
-        // };
+        if let Some(rss) = config.rss_template {
+            router = router.rss(rss)
+        };
 
         router
     }
 
     pub fn add_to_static_pages(context: &mut Context, obj: TemplateValue) {
-        if let Some(pages) = context.lookup_mut("pages-static") {
+        if let Some(pages) = context.lookup_mut("pages_static") {
             match pages {
                 TemplateValue::List(list) => list.push(obj),
-                _ => panic!("\"pages-static\" overwrote by wrong type"),
+                _ => panic!("\"pages_static\" overwrote by wrong type"),
             }
         } else {
-            context.insert_global("pages-static", vec![obj]);
+            context.insert_global("pages_static", vec![obj]);
         }
     }
 
@@ -364,7 +364,7 @@ impl<'a> Router<'a> {
                                 )
                             }
                         }
-                        Err(err) => Err(err.clone().enhance_error(template)),
+                        Err(err) => Err(err.clone().enhance_error(template, None)),
                     }
                 } else {
                     template.render(&context, render_buffer)

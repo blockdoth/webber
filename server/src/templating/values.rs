@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use crate::runtime::assets::asset::AssetData;
@@ -9,6 +10,8 @@ use crate::runtime::jpeg::exif::ExifMetadata;
 use crate::runtime::markdown::parser::{MarkdownFile, MarkdownPost, ParsedMarkdown};
 use crate::runtime::markdown::syntax::SyntaxHighlightLang;
 use crate::runtime::misc::date::Date;
+use crate::runtime::templating::error::{TemplateError, TemplateErrorMsg};
+use crate::runtime::templating::lexer::TemplatePosData;
 use std::fmt;
 use std::fmt::Debug;
 use std::hash::BuildHasher;
@@ -46,7 +49,7 @@ impl TemplateValue {
             TemplateValue::Date(_) => TemplateValueKind::Date,
             TemplateValue::List(_) => TemplateValueKind::List,
             TemplateValue::Object(_) => TemplateValueKind::Object,
-            TemplateValue::Null => TemplateValueKind::Object,
+            TemplateValue::Null => TemplateValueKind::Null,
         }
     }
 }
@@ -61,6 +64,19 @@ impl fmt::Display for TemplateValue {
             TemplateValue::Object(object) => write!(f, "{object:?}"),
             TemplateValue::Date(date) => write!(f, "{date}"),
             TemplateValue::Null => write!(f, ""),
+        }
+    }
+}
+
+impl TemplateValue {
+    pub fn cmp(&self, other: &Self, pos: &TemplatePosData) -> Result<Ordering, TemplateError> {
+        match (self, other) {
+            (Self::Number(a), Self::Number(b)) => Ok(a.cmp(b)),
+            (Self::Date(a), Self::Date(b)) => Ok(a.cmp(b)),
+            (a, b) => Err(TemplateError::new(
+                TemplateErrorMsg::CanNotCompare(a.kind(), b.kind()),
+                pos.clone(),
+            )),
         }
     }
 }
