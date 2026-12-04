@@ -41,6 +41,7 @@ pub enum AssetData {
     Markdown(Cow<'static, ParsedMarkdown>),
     Woff2(Cow<'static, [u8]>),
     Otf(Cow<'static, [u8]>),
+    Wasm(Cow<'static, [u8]>),
     UnknownText(Cow<'static, str>),
     Unknown(Cow<'static, [u8]>),
     Empty,
@@ -59,6 +60,7 @@ pub enum AssetDataRef<'a> {
     Ico(&'a [u8]),
     Woff2(&'a [u8]),
     Otf(&'a [u8]),
+    Wasm(&'a [u8]),
     Markdown(&'a ParsedMarkdown),
     Empty,
 }
@@ -75,6 +77,7 @@ impl AssetDataRef<'_> {
             AssetDataRef::Woff2(_) => "font/woff2",
             AssetDataRef::Otf(_) => "font/otf",
             AssetDataRef::Markdown(_) => "text/html; charset=utf-8",
+            AssetDataRef::Wasm(_) => "application/wasm",
             AssetDataRef::Text(_) | AssetDataRef::UnknownText(_) => "text/plain; charset=utf-8",
             AssetDataRef::Unknown(_) => todo!(),
             AssetDataRef::Empty => "",
@@ -87,6 +90,7 @@ impl AssetDataRef<'_> {
             | AssetDataRef::Ico(b)
             | AssetDataRef::Woff2(b)
             | AssetDataRef::Otf(b)
+            | AssetDataRef::Wasm(b)
             | AssetDataRef::Unknown(b) => b,
             AssetDataRef::Text(s)
             | AssetDataRef::Html(s)
@@ -104,6 +108,7 @@ impl AssetDataRef<'_> {
             | AssetDataRef::Ico(_)
             | AssetDataRef::Woff2(_)
             | AssetDataRef::Otf(_)
+            | AssetDataRef::Wasm(_)
             | AssetDataRef::Unknown(_) => None,
             AssetDataRef::Text(s)
             | AssetDataRef::Html(s)
@@ -133,6 +138,7 @@ impl AssetData {
             Some("woff2") => AssetData::Woff2(Cow::Owned(fs::read(path)?)),
             Some("css") => AssetData::Css(Cow::Owned(fs::read_to_string(path)?)),
             Some("js") => AssetData::Js(Cow::Owned(fs::read_to_string(path)?)),
+            Some("wasm") => AssetData::Wasm(Cow::Owned(fs::read(path)?)),
             _ => {
                 if let Ok(text) = fs::read_to_string(path) {
                     AssetData::Text(Cow::Owned(text))
@@ -156,6 +162,7 @@ impl AssetData {
             AssetData::Markdown(parsed_markdown) => AssetDataRef::Markdown(parsed_markdown),
             AssetData::Woff2(bytes) => AssetDataRef::Woff2(bytes),
             AssetData::Otf(bytes) => AssetDataRef::Otf(bytes),
+            AssetData::Wasm(bytes) => AssetDataRef::Wasm(bytes),
             AssetData::Unknown(value) => AssetDataRef::Unknown(value),
             AssetData::UnknownText(value) => AssetDataRef::UnknownText(value),
             AssetData::Empty => AssetDataRef::Empty,
@@ -173,6 +180,7 @@ impl AssetData {
             AssetData::Woff2(_) => "font/woff2",
             AssetData::Otf(_) => "font/otf",
             AssetData::Markdown(_) => "text/html; charset=utf-8",
+            AssetData::Wasm(_) => "application/wasm",
             AssetData::Text(_) | AssetData::Unknown(_) => "text/plain; charset=utf-8",
             AssetData::UnknownText(_) => todo!(),
             AssetData::Empty => "",
@@ -184,6 +192,7 @@ impl AssetData {
             AssetTyp::Png => AssetData::Png(Cow::Owned(buffer.to_owned())),
             AssetTyp::Ico => AssetData::Ico(Cow::Owned(buffer.to_owned())),
             AssetTyp::Woff2 => AssetData::Woff2(Cow::Owned(buffer.to_owned())),
+            AssetTyp::Wasm => AssetData::Wasm(Cow::Owned(buffer.to_owned())),
             AssetTyp::Otf => AssetData::Otf(Cow::Owned(buffer.to_owned())),
             AssetTyp::Js => AssetData::Js(Cow::Owned(String::from_utf8_lossy(buffer).into_owned())),
             AssetTyp::Empty => AssetData::Empty,
@@ -236,6 +245,7 @@ pub enum AssetTyp {
     Ico,
     Woff2,
     Otf,
+    Wasm,
     UnknownText,
     Empty,
     Unknown,

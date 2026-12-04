@@ -13,10 +13,10 @@
 {{block js}}
 {{if post.highlighted_langs}}
   <!-- Syntax highlighting -->
-  <script src="/js/prism-core.js"></script>
+  <script src="/js/prism/prism-core.js"></script>
   
   {{for lang in post.highlighted_langs}}
-    <script src="/js/prism-{{lang}}.js"></script>
+    <script src="/js/prism/prism-{{lang}}.js"></script>
   {{endFor}}
 
 {{endIf}}

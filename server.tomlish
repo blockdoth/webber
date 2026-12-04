@@ -52,6 +52,7 @@ domain      = "blockdoth.dev"
 /stats      = @templates/pages/stats.html
 /about      = @templates/pages/about.html
 /test       = @templates/pages/test.html
+/wasm       = @templates/pages/wasm.html
 
 // posts is the context var and each post will be bound to post
 [dynamic_routes]

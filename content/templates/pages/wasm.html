@@ -1,0 +1,57 @@
+{{extends "content/templates/layout.html"}}
+
+
+{{block css}}
+<style>
+
+</style>
+
+{{endBlock}}
+
+{{block body}}
+<div class="panel">
+        <canvas
+            id=canvas
+            oncontextmenu=event.preventDefault()
+        >
+        </canvas>
+        <script>
+            function on_load() {
+                const dpr = window.devicePixelRatio;
+                let canvas = document.getElementById('canvas');
+    
+                let on_resize = Module.cwrap(
+                    "on_resize",
+                    null,
+                    ["number","number"]
+                );
+    
+                let resize_handler = () => {
+                    // const width = this.canvas.width
+                    //     = window.innerWidth * dpr;
+                    // const height = this.canvas.height
+                    //     = window.innerHeight * dpr;
+                    // on_resize(width, height);
+                };
+    
+                window.addEventListener(
+                    "resize",
+                    resize_handler,
+                    true
+                );
+    
+                resize_handler();
+            }
+    
+            var Module = {
+                postRun: [ on_load ],
+                canvas: document.getElementById('canvas'),
+            };
+        </script>
+        <script
+            src="/js/wasm/wasm_raylib_test.js"
+        ></script>
+    
+</div>
+
+{{endBlock}}

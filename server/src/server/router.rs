@@ -341,7 +341,7 @@ impl<'a> Router<'a> {
     ) -> Result<&'a str, TemplateError> {
         //TODO unfuck
         let mut slug = path.strip_suffix(".html").unwrap_or(path);
-        slug = slug.strip_prefix("pages").unwrap_or(slug);
+        slug = slug.strip_prefix("content/templates/pages").unwrap_or(slug);
         let url = &slug.to_string().to_template_value();
 
         let context = LocalContext::new(context, "current_page_url", url);

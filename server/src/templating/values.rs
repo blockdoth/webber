@@ -187,8 +187,7 @@ impl ToTemplateValue for AssetData {
             Jpeg(_) => todo!(
                 "Cant insert jpeg into context directly, use AssetData::to_template_value_with_path instead"
             ),
-
-            Ico(_) | Woff2(_) | Otf(_) | Unknown(_) => {
+            Ico(_) | Woff2(_) | Otf(_) | Unknown(_) | Wasm(_) => {
                 todo!("Cant insert binary assets into context yet")
             }
             Empty => todo!("not sure what to do with this"),

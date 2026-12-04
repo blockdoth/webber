@@ -294,6 +294,9 @@ fn extension_to_asset_str(asset_path: PathBuf, global_path: &str) -> String {
         Some("js") => {
             format!("AssetData::Js(Cow::Borrowed(include_str!({global_path:?})))")
         }
+        Some("wasm") => {
+            format!("AssetData::Wasm(Cow::Borrowed(include_bytes!({global_path:?})))")
+        }
         _ => {
             format!("AssetData::Text(Cow::Borrowed(include_str!({global_path:?})))")
         }
