@@ -191,7 +191,7 @@ impl ToTemplateValue for AssetData {
                 todo!("Cant insert binary assets into context yet")
             }
             Empty => todo!("not sure what to do with this"),
-            Html(s) | Css(s) | Js(s) => s.to_template_value(),
+            Html(s) | Css(s) | Js(s) | Json(s) => s.to_template_value(),
             Text(base) | UnknownText(base) => {
                 if let Some(s) = base.strip_prefix("::::")
                     && let Some((parse_grammar, rest)) = s.split_once("::::\n")

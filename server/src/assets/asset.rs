@@ -33,6 +33,7 @@ impl Asset {
 pub enum AssetData {
     Text(Cow<'static, str>),
     Html(Cow<'static, str>),
+    Json(Cow<'static, str>),
     Css(Cow<'static, str>),
     Js(Cow<'static, str>),
     Png(Cow<'static, [u8]>),
@@ -51,6 +52,7 @@ pub enum AssetData {
 pub enum AssetDataRef<'a> {
     Text(&'a str),
     Html(&'a str),
+    Json(&'a str),
     Css(&'a str),
     Js(&'a str),
     Unknown(&'a [u8]),
@@ -70,6 +72,7 @@ impl AssetDataRef<'_> {
         match self {
             AssetDataRef::Html(_) => "text/html; charset=utf-8",
             AssetDataRef::Css(_) => "text/css",
+            AssetDataRef::Json(_) => "text/json",
             AssetDataRef::Js(_) => "text/javascript",
             AssetDataRef::Png(_) => "image/png",
             AssetDataRef::Jpeg(_) => "image/jpeg",
@@ -94,6 +97,7 @@ impl AssetDataRef<'_> {
             | AssetDataRef::Unknown(b) => b,
             AssetDataRef::Text(s)
             | AssetDataRef::Html(s)
+            | AssetDataRef::Json(s)
             | AssetDataRef::Css(s)
             | AssetDataRef::Js(s)
             | AssetDataRef::UnknownText(s) => s.as_bytes(),
@@ -112,6 +116,7 @@ impl AssetDataRef<'_> {
             | AssetDataRef::Unknown(_) => None,
             AssetDataRef::Text(s)
             | AssetDataRef::Html(s)
+            | AssetDataRef::Json(s)
             | AssetDataRef::Css(s)
             | AssetDataRef::Js(s)
             | AssetDataRef::UnknownText(s) => Some(s),
@@ -155,6 +160,7 @@ impl AssetData {
             AssetData::Text(text) => AssetDataRef::Text(text),
             AssetData::Html(html) => AssetDataRef::Html(html),
             AssetData::Css(css) => AssetDataRef::Css(css),
+            AssetData::Json(css) => AssetDataRef::Json(css),
             AssetData::Js(js) => AssetDataRef::Js(js),
             AssetData::Png(bytes) => AssetDataRef::Png(bytes),
             AssetData::Jpeg(bytes) => AssetDataRef::Jpeg(bytes),
@@ -174,6 +180,7 @@ impl AssetData {
             AssetData::Html(_) => "text/html; charset=utf-8",
             AssetData::Css(_) => "text/css",
             AssetData::Js(_) => "text/javascript",
+            AssetData::Json(_) => "text/json",
             AssetData::Png(_) => "image/png",
             AssetData::Jpeg(_) => "image/jpeg",
             AssetData::Ico(_) => "image/ico",

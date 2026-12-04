@@ -2,7 +2,8 @@ use core::fmt;
 use std::{error::Error, fmt::Display, io};
 
 use crate::runtime::{
-    config::config::Config, jpeg::errors::ImageParseError, templating::error::TemplateError,
+    config::config::Config, jpeg::errors::ImageParseError, json::error::JsonError,
+    templating::error::TemplateError,
 };
 
 #[derive(Debug)]
@@ -11,6 +12,7 @@ pub enum ServerError {
     TemplateError(TemplateError),
     ImageParseError(ImageParseError),
     HttpServerError(HttpServerError),
+    JsonError(JsonError),
     Other(String),
 }
 
@@ -41,6 +43,7 @@ impl Display for ServerError {
             ServerError::TemplateError(error) => Display::fmt(error, f),
             ServerError::HttpServerError(error) => Display::fmt(error, f),
             ServerError::ImageParseError(error) => Display::fmt(error, f),
+            ServerError::JsonError(error) => Display::fmt(error, f),
             ServerError::Other(message) => f.write_str(message),
         }
     }
@@ -61,6 +64,12 @@ impl From<HttpServerError> for ServerError {
 impl From<ImageParseError> for ServerError {
     fn from(error: ImageParseError) -> Self {
         Self::ImageParseError(error)
+    }
+}
+
+impl From<JsonError> for ServerError {
+    fn from(error: JsonError) -> Self {
+        Self::JsonError(error)
     }
 }
 

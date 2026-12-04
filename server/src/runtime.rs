@@ -2,6 +2,7 @@ pub mod assets;
 pub mod config;
 pub mod db;
 pub mod jpeg;
+pub mod json;
 pub mod markdown;
 pub mod misc;
 pub mod server;
@@ -35,6 +36,7 @@ pub fn runtime() -> Result<(), ServerError> {
     if cli::run_arg_tools(args)? {
         return Ok(());
     }
+
     #[cfg(generated)]
     let mut config = Config::load_embeded_config();
     #[cfg(not(generated))]
