@@ -13,15 +13,18 @@ use crate::runtime::misc::sighandlers::SHUTDOWN;
 use crate::runtime::server::error::IoError;
 use crate::runtime::server::error::{HttpResponseCode, HttpServerError};
 use crate::runtime::server::server::HttpRequestHeader;
-use crate::runtime::server::timer_queue::{
-    ScheduledTaskType, Scheduler, compute_running_average_delay_bounded,
-};
+use crate::runtime::server::timer_queue::{Scheduler, compute_running_average_delay_bounded};
 use crate::runtime::server::{error::ServerError, router::Router, server::HttpServer};
 
 const READ_BUFFER_SIZE: usize = 8192;
 
 impl HttpServer {
-    pub fn serve(&mut self, listener: TcpListener, mut router: Router) -> Result<(), ServerError> {
+    pub fn serve(
+        &mut self,
+        listener: TcpListener,
+        mut router: Router,
+        mut scheduler: Scheduler,
+    ) -> Result<(), ServerError> {
         listener
             .set_nonblocking(true)
             .expect("Unable to set socket to nonblocking mode");
@@ -30,13 +33,6 @@ impl HttpServer {
 
         let mut read_buffer = [0u8; READ_BUFFER_SIZE];
         let mut template_cache = HashMap::new();
-
-        let mut scheduler = Scheduler::new();
-
-        scheduler.schedule_repeating(ScheduledTaskType::SyncDatabase, Duration::from_secs(1));
-        #[cfg(debug_assertions)]
-        scheduler.schedule_repeating(ScheduledTaskType::UpdateContent, Duration::from_millis(50));
-        scheduler.schedule_daily(ScheduledTaskType::UpdateNow, 0, 0);
 
         let mut last_request = Instant::now();
         let mut average_time_between_requests = Duration::from_secs(1);

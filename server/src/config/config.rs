@@ -29,6 +29,10 @@ pub struct Config {
     pub variables: Vec<(String, TomlishValue)>,
     pub static_routes: Vec<(String, StaticRouteConfig)>,
     pub dynamic_routes: Vec<(String, DynamicRouteConfig)>,
+
+    pub db_sync_interval: u64,
+    pub ratelimit_gc_interval: u64,
+    pub hotreload_interval: u64,
 }
 
 #[derive(Debug)]
@@ -89,7 +93,9 @@ impl Config {
             variables: vec![],
             static_routes: vec![],
             dynamic_routes: vec![],
-            // path_rate_limits: HashMap::new()
+            db_sync_interval: 3600,
+            ratelimit_gc_interval: 3600,
+            hotreload_interval: 100,
         }
     }
 
@@ -348,7 +354,23 @@ impl Config {
                         }
                         _ => return Err(format!("Expected object for dynamic route: {key}").into()),
                     },
-
+                    "intervals" => match (key, value) {
+                        ("db_sync", TomlishValue::Number(s)) if s > 0 => {
+                            base.db_sync_interval = s as u64
+                        }
+                        ("ratelimit_gc", TomlishValue::Number(s)) if s > 0 => {
+                            base.ratelimit_gc_interval = s as u64
+                        }
+                        ("hotreload", TomlishValue::Number(s)) if s > 0 => {
+                            base.hotreload_interval = s as u64
+                        }
+                        (key, _) => {
+                            return Err(format!(
+                                "Invalid value or unknown key in [structure]: {key}"
+                            )
+                            .into());
+                        }
+                    },
                     _ => {
                         println!("Skipped unknown section: {section}");
                     }

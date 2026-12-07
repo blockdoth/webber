@@ -20,7 +20,7 @@ use crate::runtime::{
         cli::{self},
         sighandlers::{self},
     },
-    server::{error::ServerError, router::Router, server::HttpServer},
+    server::{error::ServerError, router::Router, server::HttpServer, timer_queue::Scheduler},
     templating::context::Context,
 };
 
@@ -68,12 +68,13 @@ pub fn start_server(config: Config, db: &mut Db) -> Result<(), ServerError> {
     let context = construct_context(&content, &config);
     let socket_addr = format!("{}:{}", config.host, config.port);
 
+    let scheduler = Scheduler::from_config(&config);
     let router = Router::from_config(config, content, context, db);
 
     let listener: TcpListener = TcpListener::bind(&socket_addr).expect("Unable to bind to socket");
     println!("Started listening on socket http://{socket_addr}");
-    // panic!();
-    HttpServer::new().serve(listener, router)
+
+    HttpServer::new().serve(listener, router, scheduler)
 }
 
 fn construct_context(content: &Content, config: &Config) -> Context {

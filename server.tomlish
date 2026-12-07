@@ -24,6 +24,11 @@ host        = "127.0.0.1"
 // path_rate = 10
 // path_burst = 30
 
+[intervals]
+db_sync = 600
+ratelimit_gc = 3600
+hotreload = 100
+
 [dirs]
 content     = ./content
 api         = ./api

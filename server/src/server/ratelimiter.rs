@@ -110,6 +110,10 @@ impl RateLimiter {
 
         true
     }
+
+    pub fn garbage_collect(&mut self) {
+        todo!()
+    }
 }
 
 impl TokenBucket {

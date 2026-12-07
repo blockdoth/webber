@@ -3,6 +3,7 @@ use std::collections::{BinaryHeap, HashMap};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::runtime::assets::content::Content;
+use crate::runtime::config::config::Config;
 use crate::runtime::misc::date::Date;
 use crate::runtime::server::error::ServerError;
 use crate::runtime::server::router::Router;
@@ -15,6 +16,7 @@ pub enum ScheduledTaskType {
     #[cfg(debug_assertions)]
     UpdateContent,
     UpdateNow,
+    RateLimitGarbageCollect,
 }
 #[derive(Debug)]
 
@@ -64,6 +66,27 @@ impl Scheduler {
         Self {
             queue: BinaryHeap::new(),
         }
+    }
+    pub fn from_config(config: &Config) -> Self {
+        let mut scheduler = Self::new();
+
+        scheduler.schedule_repeating(
+            ScheduledTaskType::SyncDatabase,
+            Duration::from_secs(config.db_sync_interval),
+        );
+        scheduler.schedule_daily(ScheduledTaskType::UpdateNow, 0, 0);
+        scheduler.schedule_repeating(
+            ScheduledTaskType::RateLimitGarbageCollect,
+            Duration::from_secs(config.ratelimit_gc_interval),
+        );
+
+        #[cfg(debug_assertions)]
+        scheduler.schedule_repeating(
+            ScheduledTaskType::UpdateContent,
+            Duration::from_millis(config.hotreload_interval),
+        );
+
+        scheduler
     }
 
     pub fn schedule(&mut self, typ: ScheduledTaskType, delay: Duration) {
@@ -144,6 +167,9 @@ impl Scheduler {
                         *now_var = Date::days().expect("todo better error handling");
                         template_cache.clear();
                     }
+                }
+                ScheduledTaskType::RateLimitGarbageCollect => {
+                    router.rate_limiter.garbage_collect();
                 }
             }
 

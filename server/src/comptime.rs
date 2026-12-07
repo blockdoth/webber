@@ -146,6 +146,9 @@ fn gen_config(out: &mut String, config: &Config) {
             variables: vec![{}],
             static_routes: vec![{}],
             dynamic_routes: vec![{}],
+            db_sync_interval: {},
+            hotreload_interval: {},
+            ratelimit_gc_interval: {},
         }}\n",
         config.host,
         config.port,
@@ -168,6 +171,9 @@ fn gen_config(out: &mut String, config: &Config) {
         variables,
         static_routes,
         dynamic_routes,
+        config.db_sync_interval,
+        config.hotreload_interval,
+        config.ratelimit_gc_interval,
     ));
 
     out.push_str("\t}\n");
