@@ -20,6 +20,7 @@ struct IpTokenBucket {
 struct TokenBucket {
     tokens: u64,
     last_poll: Instant,
+    last_accessed: Instant,
 }
 
 #[derive(Debug, Clone)]
@@ -64,9 +65,13 @@ impl RateLimiter {
 
     pub fn allow(&mut self, ip: IpAddr, path: &str, string_cache: &StringCache) -> bool {
         let ip_bucket = self.ip_buckets.entry(ip).or_insert_with(|| IpTokenBucket {
-            bucket: self.rate_limit_ip.as_ref().map(|limit| TokenBucket {
-                tokens: limit.burst,
-                last_poll: Instant::now(),
+            bucket: self.rate_limit_ip.as_ref().map(|limit| {
+                let now = Instant::now();
+                TokenBucket {
+                    tokens: limit.burst,
+                    last_poll: now,
+                    last_accessed: now,
+                }
             }),
             paths: HashMap::new(),
         });
@@ -90,9 +95,13 @@ impl RateLimiter {
         if let Some(limit) = path_rate_limit {
             let path_key = path.unwrap_or_else(|| InternedString(Rc::from("unknown")));
 
-            let bucket = ip_bucket.paths.entry(path_key).or_insert(TokenBucket {
-                tokens: limit.burst,
-                last_poll: Instant::now(),
+            let bucket = ip_bucket.paths.entry(path_key).or_insert({
+                let now = Instant::now();
+                TokenBucket {
+                    tokens: limit.burst,
+                    last_poll: now,
+                    last_accessed: now,
+                }
             });
 
             bucket.replenish(limit);
@@ -112,7 +121,39 @@ impl RateLimiter {
     }
 
     pub fn garbage_collect(&mut self) {
-        todo!()
+        println!("{:#?}", self);
+
+        let now = Instant::now();
+        let max_ip_interval = self.rate_limit_ip.clone().map(|f| {
+            let max_duration = f.burst as f64 / f.refill as f64;
+            Duration::from_secs_f64(max_duration)
+        });
+
+        self.ip_buckets.retain(|_, ip_bucket| {
+            if let Some(bucket) = &ip_bucket.bucket
+                && let Some(max_ip_idle) = max_ip_interval
+                && now.duration_since(bucket.last_poll) > max_ip_idle
+            {
+                ip_bucket.bucket = None;
+            }
+
+            ip_bucket.paths.retain(|path, path_bucket| {
+                let limit = self
+                    .path_rate_limits
+                    .get(path)
+                    .or(self.unknown_path_rate_limit.as_ref());
+
+                let max_idle = limit
+                    .map(|limit| {
+                        Duration::from_secs_f64(limit.burst as f64 / limit.refill.max(1) as f64)
+                    })
+                    .unwrap_or(Duration::from_secs(60));
+
+                now.duration_since(path_bucket.last_poll) > max_idle
+            });
+
+            ip_bucket.bucket.is_some() || !ip_bucket.paths.is_empty()
+        });
     }
 }
 
@@ -124,6 +165,7 @@ impl TokenBucket {
         let replenished = (elapsed.as_nanos() * limit.refill as u128 / 1_000_000_000) as u64;
 
         if replenished == 0 {
+            self.last_accessed = Instant::now();
             return;
         }
 
@@ -133,5 +175,6 @@ impl TokenBucket {
         self.last_poll += Duration::from_nanos(
             (replenished as u128 * 1_000_000_000 / limit.refill as u128) as u64,
         );
+        self.last_accessed = self.last_poll;
     }
 }

@@ -26,7 +26,7 @@ host        = "127.0.0.1"
 
 [intervals]
 db_sync = 600
-ratelimit_gc = 3600
+ratelimit_gc = 900
 hotreload = 100
 
 [dirs]
@@ -50,7 +50,7 @@ gallery     = @assets/gallery/
 domain      = "blockdoth.dev"
 
 [static_routes]
-/home       = { path = @templates/pages/home.html, rate_limit = 1000 }
+/home       = { path = @templates/pages/home.html, rate_limit = 1000, burst_limit = 1000 }
 /posts      = @templates/pages/posts.html
 /quotes     = @templates/pages/quotes.html
 /gallery    = @templates/pages/gallery.html
