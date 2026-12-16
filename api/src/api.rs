@@ -6,12 +6,19 @@ use crate::runtime::assets::asset::AssetData;
 use crate::runtime::db::db::Db;
 use crate::runtime::json::serializer::JsonWriter;
 use crate::runtime::json::traits::Serialize;
-use crate::runtime::server::api::Api;
-use crate::runtime::server::api::ApiHandlerFn;
+use crate::runtime::metrics::metrics::Metrics;
 use crate::runtime::server::error::HttpServerError;
 use crate::runtime::server::server::HttpRequestHeader;
-use crate::types::TestJson;
-use crate::types::TestJsonObject;
+use crate::runtime::server::services::api::Api;
+use crate::runtime::server::services::api::ApiContext;
+use crate::runtime::server::services::api::ApiHandlerFn;
+
+#[cfg(debug_assertions)]
+use crate::types::{TestJsonObject, TestJson};
+
+#[cfg(not(debug_assertions))]
+use crate::runtime::server::services::api::types::{TestJsonObject, TestJson};
+
 
 #[unsafe(no_mangle)]
 pub fn register_handlers() -> HashMap<String, ApiHandlerFn> {
@@ -19,13 +26,14 @@ pub fn register_handlers() -> HashMap<String, ApiHandlerFn> {
         "/api/balls".to_owned() => imported_handler_1 as ApiHandlerFn,
         "/api/rocks".to_owned() => imported_handler_2 as ApiHandlerFn,
         "/api/json".to_owned() => imported_handler_3 as ApiHandlerFn,
+        "/api/metrics".to_owned() => imported_handler_4 as ApiHandlerFn,
     }
 }
 
 pub fn imported_handler_1(
     header: &HttpRequestHeader,
     body: AssetData,
-    db: &Db,
+    _ctx: ApiContext,
 ) -> Result<AssetData, HttpServerError> {
     println!("handler 1");
 
@@ -35,7 +43,7 @@ pub fn imported_handler_1(
 pub fn imported_handler_2(
     header: &HttpRequestHeader,
     body: AssetData,
-    db: &Db,
+    _ctx: ApiContext,
 ) -> Result<AssetData, HttpServerError> {
     println!("handler 2");
 
@@ -45,7 +53,7 @@ pub fn imported_handler_2(
 pub fn imported_handler_3(
     header: &HttpRequestHeader,
     body: AssetData,
-    db: &Db,
+    _ctx: ApiContext,
 ) -> Result<AssetData, HttpServerError> {
     let json = TestJson {
         string: "string".to_string(),
@@ -61,4 +69,14 @@ pub fn imported_handler_3(
     let json = writer.finish_string();
 
     Ok(AssetData::Json(Cow::Owned(json.to_string())))
+}
+
+pub fn imported_handler_4(
+    header: &HttpRequestHeader,
+    body: AssetData,
+    ctx: ApiContext,
+) -> Result<AssetData, HttpServerError> {
+    let metrics_string = ctx.metrics.to_openmetrics_string(ctx.db.get_metrics());
+
+    Ok(AssetData::Text(Cow::Owned(metrics_string)))
 }

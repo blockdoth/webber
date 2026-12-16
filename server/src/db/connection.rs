@@ -1,3 +1,4 @@
+use std::cell::{Ref, RefCell, RefMut};
 use std::error::Error;
 use std::ffi::{CStr, CString, c_int};
 use std::fmt::Debug;
@@ -14,64 +15,57 @@ use crate::runtime::db::bindings::{
     sqlite3_deserialize, sqlite3_errmsg, sqlite3_finalize, sqlite3_handle, sqlite3_malloc64,
     sqlite3_open, sqlite3_prepare_v2, sqlite3_reset, sqlite3_serialize, sqlite3_step, sqlite3_stmt,
 };
+use crate::runtime::metrics::types::DatabaseMetrics;
 use crate::runtime::misc::byte_stuff;
 
 #[derive(Debug)]
 pub struct Connection {
     handle: *mut sqlite3_handle,
+    metrics: RefCell<DatabaseMetrics>,
 }
 
 impl Connection {
-    pub fn open(path: &str) -> Result<Self, Box<dyn Error>> {
+    pub fn open(path: &str, metrics: DatabaseMetrics) -> Result<Self, Box<dyn Error>> {
         let c_string = CString::from_str(path)?;
         let mut handle: *mut sqlite3_handle = null_mut();
 
         let status = unsafe { sqlite3_open(c_string.as_ptr(), &raw mut handle) };
 
         match status {
-            SQLITE_OK => Ok(Self { handle }),
+            SQLITE_OK => Ok(Self {
+                handle,
+                metrics: RefCell::new(metrics),
+            }),
             code => Err(format!("Opening db at {path} failed with code {code}").into()),
         }
     }
 
     pub fn transaction<F>(&self, query_fn: F) -> Result<(), Box<dyn Error>>
     where
-        F: FnOnce() -> Result<(), Box<dyn Error>>,
+        F: FnOnce(&TransactionCtx) -> Result<(), Box<dyn Error>>,
     {
-        self.execute("BEGIN TRANSACTION;")?;
+        let metrics = self.metrics.borrow();
+        let opp = metrics.query_duration.start();
 
-        match query_fn() {
+        let ctx = TransactionCtx { conn: self };
+        ctx.execute("BEGIN TRANSACTION;")?;
+
+        match query_fn(&ctx) {
             Ok(()) => {
-                self.execute("COMMIT;")?;
+                ctx.execute("COMMIT;")?;
+                opp.success();
                 Ok(())
             }
             Err(error) => {
-                let _ = self.execute("ROLLBACK;");
+                ctx.execute("ROLLBACK;")?;
+                drop(opp);
+                ctx.conn.metrics_mut().errors_total.inc();
                 Err(error)
             }
         }
     }
 
-    pub fn transaction_multi<F>(&self, query_fns: Vec<F>) -> Result<(), Box<dyn Error>>
-    where
-        F: FnOnce() -> Result<(), Box<dyn Error>>,
-    {
-        self.execute("BEGIN TRANSACTION;")?;
-
-        for query in query_fns {
-            match query() {
-                Ok(()) => continue,
-                Err(error) => {
-                    self.execute("ROLLBACK;")?;
-                    return Err(error);
-                }
-            }
-        }
-
-        self.execute("COMMIT;")?;
-        Ok(())
-    }
-    pub fn prepare(&self, sql: &str) -> Result<Statement, Box<dyn Error>> {
+    fn prepare(&self, sql: &str) -> Result<Statement, Box<dyn Error>> {
         let sql = CString::new(sql)?;
         let mut statement_handle: *mut sqlite3_stmt = null_mut();
 
@@ -97,97 +91,69 @@ impl Connection {
         }
     }
 
-    pub fn execute(&self, sql: &str) -> Result<(), Box<dyn Error>> {
-        let mut statement = self.prepare(sql)?;
+    pub fn execute_raw(&self, sql: &str) -> Result<(), Box<dyn Error>> {
+        let mut metrics = self.metrics.borrow_mut();
+        metrics.queries_total.inc();
+        let opp = metrics.query_duration.start();
 
-        if statement.step()? {
-            Err("execute unexpectedly returned a row".into())
-        } else {
-            Ok(())
-        }
-    }
+        let ctx = TransactionCtx { conn: self };
 
-    pub fn insert(&self, sql: &str, binds: &[Bind]) -> Result<(), Box<dyn Error>> {
-        let mut statement = self.prepare(sql)?;
-        statement.bind_all(binds)?;
-
-        if statement.step()? {
-            Err(format!("insertion unexpectedly returned a row {sql}").into())
-        } else {
-            Ok(())
-        }
-    }
-
-    // fn insert_rows(&self, sql: &str, multi_binds: Vec<Vec<Bind>>) -> Result<(), Box<dyn Error>> {
-    //     self.transaction(|| self.insert_rows_unchecked(sql, multi_binds))
-    // }
-
-    pub fn insert_rows_unchecked(
-        &self,
-        sql: &str,
-        multi_binds: Vec<Vec<Bind>>,
-    ) -> Result<(), Box<dyn Error>> {
-        let mut statement = self.prepare(sql)?;
-
-        for binds in multi_binds {
-            statement.bind_all(&binds)?;
-
-            if statement.step()? {
-                return Err(format!("insertion unexpectedly returned a row {sql}").into());
+        match ctx.execute(sql) {
+            Ok(_) => {
+                opp.success();
+                Ok(())
             }
-
-            statement.reset_binds()?;
-        }
-        Ok(())
-    }
-
-    pub fn insert_rows_unchecked_returning(
-        &self,
-        sql: &str,
-        multi_binds: Vec<Vec<Bind>>,
-        return_typ: &[ColumnTyp],
-    ) -> Result<SqlResult, Box<dyn Error>> {
-        let mut statement = self.prepare(sql)?;
-        let mut res = vec![vec![]; return_typ.len()];
-
-        for binds in multi_binds {
-            statement.bind_all(&binds)?;
-
-            while statement.step()? {
-                for (i, typ) in return_typ.iter().enumerate() {
-                    let value = typ.get_from_statement(&statement, i)?;
-
-                    res.get_mut(i).expect("invariant").push(value);
-                }
+            Err(e) => {
+                self.metrics.borrow_mut().errors_total.inc();
+                Err(e)
             }
-
-            statement.reset_binds()?;
         }
-        Ok(SqlResult { inner: res })
     }
 
-    pub fn querry(
+    pub fn insert_raw(&self, sql: &str, binds: &[Bind]) -> Result<(), Box<dyn Error>> {
+        let mut metrics = self.metrics.borrow_mut();
+        metrics.queries_total.inc();
+        let opp = metrics.query_duration.start();
+
+        let ctx = TransactionCtx { conn: self };
+
+        match ctx.insert(sql, binds) {
+            Ok(_) => {
+                opp.success();
+                Ok(())
+            }
+            Err(e) => {
+                drop(opp);
+                self.metrics.borrow_mut().errors_total.inc();
+                Err(e)
+            }
+        }
+    }
+
+    pub fn querry_raw(
         &self,
         sql: &str,
         binds: &[Bind],
         return_typ: &[ColumnTyp],
     ) -> Result<SqlResult, Box<dyn Error>> {
-        let mut statement = self.prepare(sql)?;
+        let mut metrics = self.metrics.borrow_mut();
+        metrics.queries_total.inc();
+        let opp = metrics.query_duration.start();
 
-        statement.bind_all(binds)?;
-
-        let mut res = vec![vec![]; return_typ.len()];
-
-        while statement.step()? {
-            for (i, typ) in return_typ.iter().enumerate() {
-                let value = typ.get_from_statement(&statement, i)?;
-
-                res.get_mut(i).expect("invariant").push(value);
+        let ctx = TransactionCtx { conn: self };
+        match ctx.querry(sql, binds, return_typ) {
+            Ok(res) => {
+                opp.success();
+                Ok(res)
+            }
+            Err(e) => {
+                drop(opp);
+                self.metrics.borrow_mut().errors_total.inc();
+                Err(e)
             }
         }
-
-        Ok(SqlResult { inner: res })
     }
+
     pub fn serialize(&self) -> Vec<u8> {
         let serialized_db_size = &mut 0;
         let flags = 0;
@@ -205,7 +171,10 @@ impl Connection {
         }
     }
 
-    pub fn deserialize(content: &[u8]) -> Result<Connection, Box<dyn Error>> {
+    pub fn deserialize(
+        content: &[u8],
+        metrics: DatabaseMetrics,
+    ) -> Result<Connection, Box<dyn Error>> {
         let content_len = content.len() as u64;
 
         let buffer = unsafe { sqlite3_malloc64(content_len) }.cast::<u8>();
@@ -214,7 +183,7 @@ impl Connection {
             std::ptr::copy_nonoverlapping(content.as_ptr(), buffer, content.len());
         }
 
-        let conn = Connection::open(":memory:")?; // Temp empty db in memory
+        let conn = Connection::open(":memory:", metrics)?; // Temp empty db in memory
         let flags = SQLITE_DESERIALIZE_FLAG_FREEONCLOSE | SQLITE_DESERIALIZE_FLAG_RESIZEABLE;
 
         let status = unsafe {
@@ -243,9 +212,9 @@ impl Connection {
     }
 
     pub fn import_db(path: PathBuf) -> Result<Connection, Box<dyn Error>> {
+        let metrics = DatabaseMetrics::new();
         let bytes = fs::read(&path)?;
-
-        let conn = Connection::deserialize(&bytes)?;
+        let conn = Connection::deserialize(&bytes, metrics)?;
         println!(
             "Imported db of size {} from {path:?}",
             byte_stuff::pretty_bytes(bytes.len())
@@ -294,6 +263,14 @@ impl Connection {
         }
         .to_owned()
     }
+
+    pub fn metrics_mut(&self) -> RefMut<'_, DatabaseMetrics> {
+        self.metrics.borrow_mut()
+    }
+
+    pub fn metrics(&self) -> Ref<'_, DatabaseMetrics> {
+        self.metrics.borrow()
+    }
 }
 
 impl Drop for Connection {
@@ -305,6 +282,100 @@ impl Drop for Connection {
 
             self.handle = null_mut();
         }
+    }
+}
+
+pub struct TransactionCtx<'a> {
+    conn: &'a Connection,
+}
+
+impl TransactionCtx<'_> {
+    pub fn execute(&self, sql: &str) -> Result<(), Box<dyn Error>> {
+        let mut statement = self.conn.prepare(sql)?;
+
+        if statement.step()? {
+            Err("execute unexpectedly returned a row".into())
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn insert_rows(
+        &self,
+        sql: &str,
+        multi_binds: Vec<Vec<Bind>>,
+    ) -> Result<(), Box<dyn Error>> {
+        let mut statement = self.conn.prepare(sql)?;
+
+        for binds in multi_binds {
+            statement.bind_all(&binds)?;
+
+            if statement.step()? {
+                return Err(format!("insertion unexpectedly returned a row {sql}").into());
+            }
+
+            statement.reset_binds()?;
+        }
+        Ok(())
+    }
+
+    pub fn insert_rows_returning(
+        &self,
+        sql: &str,
+        multi_binds: Vec<Vec<Bind>>,
+        return_typ: &[ColumnTyp],
+    ) -> Result<SqlResult, Box<dyn Error>> {
+        let mut statement = self.conn.prepare(sql)?;
+        let mut res = vec![vec![]; return_typ.len()];
+
+        for binds in multi_binds {
+            statement.bind_all(&binds)?;
+
+            while statement.step()? {
+                for (i, typ) in return_typ.iter().enumerate() {
+                    let value = typ.get_from_statement(&statement, i)?;
+
+                    res.get_mut(i).expect("invariant").push(value);
+                }
+            }
+
+            statement.reset_binds()?;
+        }
+        Ok(SqlResult { inner: res })
+    }
+
+    pub fn insert(&self, sql: &str, binds: &[Bind]) -> Result<(), Box<dyn Error>> {
+        let mut statement = self.conn.prepare(sql)?;
+        statement.bind_all(binds)?;
+
+        if statement.step()? {
+            Err(format!("insertion unexpectedly returned a row {sql}").into())
+        } else {
+            Ok(())
+        }
+    }
+
+    pub fn querry(
+        &self,
+        sql: &str,
+        binds: &[Bind],
+        return_typ: &[ColumnTyp],
+    ) -> Result<SqlResult, Box<dyn Error>> {
+        let mut statement = self.conn.prepare(sql)?;
+
+        statement.bind_all(binds)?;
+
+        let mut res = vec![vec![]; return_typ.len()];
+
+        while statement.step()? {
+            for (i, typ) in return_typ.iter().enumerate() {
+                let value = typ.get_from_statement(&statement, i)?;
+
+                res.get_mut(i).expect("invariant").push(value);
+            }
+        }
+
+        Ok(SqlResult { inner: res })
     }
 }
 

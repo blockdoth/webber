@@ -9,11 +9,14 @@ use std::time::Instant;
 
 use crate::runtime::assets::asset::AssetData;
 use crate::runtime::assets::asset::AssetDataRef;
+use crate::runtime::metrics::metrics::Metrics;
 use crate::runtime::misc::sighandlers::SHUTDOWN;
 use crate::runtime::server::error::IoError;
 use crate::runtime::server::error::{HttpResponseCode, HttpServerError};
 use crate::runtime::server::server::HttpRequestHeader;
-use crate::runtime::server::timer_queue::{Scheduler, compute_running_average_delay_bounded};
+use crate::runtime::server::services::timer_queue::{
+    Scheduler, compute_running_average_delay_bounded,
+};
 use crate::runtime::server::{error::ServerError, router::Router, server::HttpServer};
 
 const READ_BUFFER_SIZE: usize = 8192;
@@ -24,6 +27,7 @@ impl HttpServer {
         listener: TcpListener,
         mut router: Router,
         mut scheduler: Scheduler,
+        mut metrics: Metrics,
     ) -> Result<(), ServerError> {
         listener
             .set_nonblocking(true)
@@ -55,11 +59,15 @@ impl HttpServer {
                         stream
                             .set_nonblocking(true)
                             .expect("Failed to change blocking mode");
-
+                        metrics.connections.accepted_total.inc();
+                        metrics.connections.active.inc();
                         connections.push(Reverse(Connection::new(stream)));
                     }
                     Err(error) if error.kind() == ErrorKind::WouldBlock => break,
-                    Err(error) => return Err(error.into()),
+                    Err(error) => {
+                        metrics.connections.accept_errors_total.inc();
+                        return Err(error.into());
+                    }
                 }
             }
 
@@ -70,12 +78,18 @@ impl HttpServer {
                         Ok(slice) => slice,
                         Err(IoError::WouldBlock) => {
                             conn.polled();
+                            metrics.connections.reqeue_count.inc();
                             connections.push(Reverse(conn));
                             continue;
                         }
-                        Err(IoError::ConnectionClosed) => continue,
+                        Err(IoError::ConnectionClosed) => {
+                            metrics.connections.closed_total.inc();
+                            continue;
+                        }
                         Err(IoError::Io(err)) => {
                             println!("{err:?}");
+                            metrics.connections.closed_total.inc();
+                            metrics.connections.read_errors_total.inc();
                             continue;
                         }
                     };
@@ -85,7 +99,10 @@ impl HttpServer {
                         &mut conn.stream,
                         &mut router,
                         &mut template_cache,
+                        &mut metrics,
                     )?;
+                    metrics.connections.active.dec();
+                    metrics.connections.connection_duration.observe(conn.created.elapsed());
                 } else {
                     break;
                 }
@@ -104,6 +121,7 @@ impl HttpServer {
                 &mut router,
                 &mut template_cache,
                 average_time_between_requests,
+                &mut metrics,
             )?;
 
             // print!("{:?}\r", bounded_average_time_between_requests);
@@ -132,8 +150,11 @@ impl HttpServer {
         stream: &mut TcpStream,
         router: &mut Router,
         template_cache: &mut HashMap<String, String>,
+        metrics: &mut Metrics,
     ) -> Result<(), ServerError> {
-        let (header, body) = match Self::parse_request(request_slice) {
+        let start_timer = Instant::now();
+
+        let (header, body) = match Self::parse_request(request_slice, metrics) {
             Ok(request) => request,
             Err(err) => {
                 eprintln!("Failed to parse request: {err}");
@@ -141,8 +162,7 @@ impl HttpServer {
             }
         };
 
-        let start_timer = Instant::now();
-        let result = self.route_request(&header, body, stream, router, template_cache);
+        let result = self.route_request(&header, body, stream, router, template_cache, metrics);
 
         if let Err(err) = result {
             match err {
@@ -163,9 +183,9 @@ impl HttpServer {
             }
         }
 
-        router
-            .db
-            .save_page_hit(header.path, start_timer.elapsed())?;
+        let duration = start_timer.elapsed();
+        metrics.http.request_duration.observe(duration);
+        router.db.save_page_hit(header.path, duration)?;
 
         Ok(())
     }
@@ -177,19 +197,21 @@ impl HttpServer {
         stream: &mut TcpStream,
         router: &mut Router<'a>,
         template_cache: &mut HashMap<String, String>,
+        metrics: &mut Metrics,
     ) -> Result<(), HttpServerError> {
         let path = router.string_cache.intern(header.path);
 
         if let Ok(ip) = stream.peer_addr() {
             if !router
                 .rate_limiter
-                .allow(ip.ip(), header.path, &router.string_cache)
+                .allow(ip.ip(), header.path, &router.string_cache, metrics)
             {
                 return Self::send_response(
                     HttpResponseCode::RateLimit,
                     AssetDataRef::Empty,
                     &mut self.response_buffer,
                     stream,
+                    metrics,
                 );
             }
         } else {
@@ -198,20 +220,21 @@ impl HttpServer {
 
         #[cfg(debug_assertions)]
         if header.path == "/ws" {
-            self.upgrade_websocket(header, stream)?;
+            self.upgrade_websocket(header, stream, metrics)?;
             self.active_streams.push(stream.try_clone()?);
             return Ok(());
         }
 
         if path.starts_with("/api") {
-            return match router.serve_api(header, body) {
+            return match router.serve_api(header, body, metrics) {
                 Ok(content) => Self::send_response(
                     HttpResponseCode::Ok,
                     content.as_ref(),
                     &mut self.response_buffer,
                     stream,
+                    metrics,
                 ),
-                Err(err) => self.build_error_response(router, err, stream),
+                Err(err) => self.build_error_response(router, err, stream, metrics),
             };
         }
 
@@ -225,6 +248,7 @@ impl HttpServer {
                 asset.data.as_ref(),
                 &mut self.response_buffer,
                 stream,
+                metrics,
             );
         }
 
@@ -234,14 +258,16 @@ impl HttpServer {
             &mut self.render_buffer,
             template_cache,
             &router.string_cache,
+            metrics,
         ) {
             Ok(content) => Self::send_response(
                 HttpResponseCode::Ok,
                 content,
                 &mut self.response_buffer,
                 stream,
+                metrics,
             ),
-            Err(err) => self.build_error_response(router, err, stream),
+            Err(err) => self.build_error_response(router, err, stream, metrics),
         }
     }
 
@@ -268,6 +294,7 @@ impl HttpServer {
 
 pub struct Connection {
     stream: TcpStream,
+    created: Instant,
     last_polled: Option<Instant>,
     polled_count: u64,
 }
@@ -275,6 +302,7 @@ pub struct Connection {
 impl Connection {
     pub fn new(stream: TcpStream) -> Self {
         Connection {
+            created: Instant::now(),
             stream,
             last_polled: None,
             polled_count: 0,

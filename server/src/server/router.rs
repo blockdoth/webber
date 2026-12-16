@@ -7,10 +7,11 @@ use crate::runtime::assets::asset::{AssetData, AssetDataRef};
 use crate::runtime::assets::content::Content;
 use crate::runtime::config::config::{Config, DynamicRouteConfig, StaticRouteConfig};
 use crate::runtime::db::db::Db;
-use crate::runtime::server::api::Api;
+use crate::runtime::metrics::metrics::Metrics;
 use crate::runtime::server::error::{HttpResponseCode, HttpServerError};
-use crate::runtime::server::ratelimiter::RateLimiter;
 use crate::runtime::server::server::HttpRequestHeader;
+use crate::runtime::server::services::api::{Api, ApiContext};
+use crate::runtime::server::services::ratelimiter::RateLimiter;
 use crate::runtime::server::string_cache::{InternedString, StringCache};
 use crate::runtime::templating::context::{Context, LocalContext, TemplateContext};
 use crate::runtime::templating::error::TemplateError;
@@ -232,6 +233,7 @@ impl<'a> Router<'a> {
         render_buffer: &'a mut String,
         template_cache: &'a mut HashMap<String, String>,
         string_cache: &StringCache,
+        _metrics: &mut Metrics,
     ) -> Result<AssetDataRef<'a>, HttpServerError> {
         let interned_path = match string_cache.get(header.path) {
             Some(str) => str,
@@ -378,7 +380,15 @@ impl<'a> Router<'a> {
         &self,
         header: &HttpRequestHeader,
         body: AssetData,
+        metrics: &mut Metrics,
     ) -> Result<AssetData, HttpServerError> {
-        self.api.handle_api(header, body, self.db)
+        self.api.handle_api(
+            header,
+            body,
+            ApiContext {
+                db: self.db,
+                metrics,
+            },
+        )
     }
 }

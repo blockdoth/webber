@@ -186,7 +186,26 @@
 {{endBlock}}
 
 {{block body}}
+
 <div class="panel">
   {{post.content}}
+
+  <!--<hr>
+      
+  <h3>Comments</h3>
+
+  {{client "onView"}}
+    {{let comments = fetch("/api/comments/{{post.id}}")}}
+
+    {{if comments}} 
+        {{for comment in comments}}
+            ...
+        {{endFor}}
+    {{else}}
+        failed to load comments
+    {{endIf}}
+  {{endClient}}-->
+  
 </div>
+
 {{endBlock}}

@@ -5,6 +5,7 @@ use std::vec;
 use std::{os::fd::AsRawFd, os::raw::c_int};
 
 use crate::runtime::assets::asset::{AssetData, AssetDataRef, AssetTyp};
+use crate::runtime::metrics::metrics::Metrics;
 use crate::runtime::misc::byte_stuff::{base64, sha1};
 use crate::runtime::server::error::{HttpResponseCode, HttpServerError};
 use crate::runtime::server::router::Router;
@@ -84,6 +85,7 @@ impl HttpServer {
         &mut self,
         header: &HttpRequestHeader,
         stream: &mut TcpStream,
+        metrics: &mut Metrics,
     ) -> Result<(), HttpServerError> {
         if let Some(_) = header.upgrade
             && let Some(sec_websocket_key) = header.sec_websocket_key
@@ -107,6 +109,7 @@ impl HttpServer {
                 AssetDataRef::Text("Invalid websocket upgrade request"),
                 &mut self.response_buffer,
                 stream,
+                metrics,
             )?;
         }
         Ok(())
@@ -124,6 +127,7 @@ impl HttpServer {
 
     pub fn parse_request<'a>(
         buffer: &'a [u8],
+        metrics: &mut Metrics,
     ) -> Result<(HttpRequestHeader<'a>, AssetData), HttpServerError> {
         if let Some(pos) = buffer.windows(4).position(|window| window == b"\r\n\r\n") {
             let header_str = str::from_utf8(&buffer[..pos])
@@ -132,8 +136,11 @@ impl HttpServer {
 
             let header = HttpRequestHeader::parse(header_str).expect("Unable to parse header");
 
-            let content = AssetData::from_asset_type(&buffer[pos + 4..], &header.content_typ);
+            let body = &buffer[pos + 4..];
+            let content = AssetData::from_asset_type(body, &header.content_typ);
 
+            metrics.http.request_body_bytes_total.add(body.len() as u64);
+            metrics.http.requests_total.inc();
             Ok((header, content))
         } else {
             Err(HttpServerError::MalformedRequest)
@@ -145,6 +152,7 @@ impl HttpServer {
         content: AssetDataRef<'a>,
         response_buffer: &'a mut Vec<u8>,
         stream: &mut TcpStream,
+        metrics: &mut Metrics,
     ) -> Result<(), HttpServerError> {
         let cache_control = match content {
             AssetDataRef::Png(_)
@@ -167,6 +175,12 @@ impl HttpServer {
             body.len(),
         )
         .expect("writing to Vec<u8> cannot fail");
+
+        metrics.http.inc_from_http_response_code(&code);
+        metrics
+            .http
+            .response_body_bytes_total
+            .add(body.len() as u64);
 
         response_buffer.extend_from_slice(body);
         Self::write_all_nonblocking(stream, response_buffer)?;
@@ -199,6 +213,7 @@ impl HttpServer {
         router: &Router,
         err: HttpServerError,
         stream: &mut TcpStream,
+        metrics: &mut Metrics,
     ) -> Result<(), HttpServerError> {
         match err {
             HttpServerError::Redirect(redirect_path) => Self::send_response(
@@ -206,6 +221,7 @@ impl HttpServer {
                 AssetDataRef::Empty,
                 &mut self.response_buffer,
                 stream,
+                metrics,
             ),
 
             HttpServerError::TemplatingError(err) => {
@@ -221,6 +237,7 @@ impl HttpServer {
                     AssetDataRef::Html(&err_str),
                     &mut self.response_buffer,
                     stream,
+                    metrics,
                 )
             }
 
@@ -232,6 +249,7 @@ impl HttpServer {
                     AssetDataRef::Empty,
                     &mut self.response_buffer,
                     stream,
+                    metrics,
                 )
             }
         }

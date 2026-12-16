@@ -4,6 +4,7 @@ pub mod db;
 pub mod jpeg;
 pub mod json;
 pub mod markdown;
+pub mod metrics;
 pub mod misc;
 pub mod server;
 pub mod templating;
@@ -16,11 +17,14 @@ use crate::runtime::{
     assets::content::Content,
     config::{config::Config, parser::TomlishValue},
     db::db::Db,
+    metrics::metrics::Metrics,
     misc::{
         cli::{self},
         sighandlers::{self},
     },
-    server::{error::ServerError, router::Router, server::HttpServer, timer_queue::Scheduler},
+    server::{
+        error::ServerError, router::Router, server::HttpServer, services::timer_queue::Scheduler,
+    },
     templating::context::Context,
 };
 
@@ -74,7 +78,9 @@ pub fn start_server(config: Config, db: &mut Db) -> Result<(), ServerError> {
     let listener: TcpListener = TcpListener::bind(&socket_addr).expect("Unable to bind to socket");
     println!("Started listening on socket http://{socket_addr}");
 
-    HttpServer::new().serve(listener, router, scheduler)
+    let metrics = Metrics::new();
+
+    HttpServer::new().serve(listener, router, scheduler, metrics)
 }
 
 fn construct_context(content: &Content, config: &Config) -> Context {

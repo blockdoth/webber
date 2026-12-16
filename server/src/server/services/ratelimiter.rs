@@ -7,6 +7,7 @@ use std::{
 
 use crate::runtime::{
     config::config::Config,
+    metrics::metrics::Metrics,
     server::string_cache::{InternedString, StringCache},
 };
 
@@ -63,17 +64,28 @@ impl RateLimiter {
         }
     }
 
-    pub fn allow(&mut self, ip: IpAddr, path: &str, string_cache: &StringCache) -> bool {
-        let ip_bucket = self.ip_buckets.entry(ip).or_insert_with(|| IpTokenBucket {
-            bucket: self.rate_limit_ip.as_ref().map(|limit| {
-                let now = Instant::now();
-                TokenBucket {
-                    tokens: limit.burst,
-                    last_poll: now,
-                    last_accessed: now,
-                }
-            }),
-            paths: HashMap::new(),
+    pub fn allow(
+        &mut self,
+        ip: IpAddr,
+        path: &str,
+        string_cache: &StringCache,
+        metrics: &mut Metrics,
+    ) -> bool {
+        metrics.rate_limiter.checks_total.inc();
+
+        let ip_bucket = self.ip_buckets.entry(ip).or_insert_with(|| {
+            metrics.rate_limiter.ip_buckets.inc();
+            IpTokenBucket {
+                bucket: self.rate_limit_ip.as_ref().map(|limit| {
+                    let now = Instant::now();
+                    TokenBucket {
+                        tokens: limit.burst,
+                        last_poll: now,
+                        last_accessed: now,
+                    }
+                }),
+                paths: HashMap::new(),
+            }
         });
 
         if let Some(limit) = &self.rate_limit_ip
@@ -81,6 +93,7 @@ impl RateLimiter {
         {
             bucket.replenish(limit);
             if bucket.tokens == 0 {
+                metrics.rate_limiter.rejections_total.inc();
                 return false;
             }
         }
@@ -97,6 +110,7 @@ impl RateLimiter {
 
             let bucket = ip_bucket.paths.entry(path_key).or_insert({
                 let now = Instant::now();
+                metrics.rate_limiter.path_buckets.inc();
                 TokenBucket {
                     tokens: limit.burst,
                     last_poll: now,
@@ -107,6 +121,7 @@ impl RateLimiter {
             bucket.replenish(limit);
 
             if bucket.tokens == 0 {
+                metrics.rate_limiter.rejections_total.inc();
                 return false;
             }
 
@@ -116,12 +131,11 @@ impl RateLimiter {
         if let Some(bucket) = &mut ip_bucket.bucket {
             bucket.tokens -= 1;
         }
-
         true
     }
 
-    pub fn garbage_collect(&mut self) {
-        println!("{:#?}", self);
+    pub fn garbage_collect(&mut self, metrics: &mut Metrics) {
+        let op = metrics.rate_limiter.gc.start();
 
         let now = Instant::now();
         let max_ip_interval = self.rate_limit_ip.clone().map(|f| {
@@ -149,11 +163,24 @@ impl RateLimiter {
                     })
                     .unwrap_or(Duration::from_secs(60));
 
-                now.duration_since(path_bucket.last_poll) > max_idle
+                if now.duration_since(path_bucket.last_poll) > max_idle {
+                    true
+                } else {
+                    metrics.rate_limiter.path_buckets.dec();
+                    metrics.rate_limiter.gc_buckets_removed_total.inc();
+                    false
+                }
             });
 
-            ip_bucket.bucket.is_some() || !ip_bucket.paths.is_empty()
+            if ip_bucket.bucket.is_some() || !ip_bucket.paths.is_empty() {
+                true
+            } else {
+                metrics.rate_limiter.ip_buckets.dec();
+                metrics.rate_limiter.gc_buckets_removed_total.inc();
+                false
+            }
         });
+        op.success();
     }
 }
 

@@ -2,7 +2,7 @@ use std::{env, error::Error, fs};
 
 use crate::runtime::{
     config::parser::{Tomlish, TomlishValue},
-    server::ratelimiter::{RateLimit, RateLimiter},
+    server::services::ratelimiter::{RateLimit, RateLimiter},
 };
 
 #[derive(Debug)]

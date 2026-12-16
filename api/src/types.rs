@@ -1,4 +1,4 @@
-use crate::runtime::json::traits::Deserialize;
+
 use crate::runtime::json::{
     deserializer::JsonParser,
     error::JsonError,

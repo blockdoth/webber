@@ -4,6 +4,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::runtime::assets::content::Content;
 use crate::runtime::config::config::Config;
+use crate::runtime::metrics::metrics::Metrics;
 use crate::runtime::misc::date::Date;
 use crate::runtime::server::error::ServerError;
 use crate::runtime::server::router::Router;
@@ -138,6 +139,7 @@ impl Scheduler {
         router: &mut Router,
         template_cache: &mut HashMap<String, String>,
         budget: Duration,
+        metrics: &mut Metrics,
     ) -> Result<(), ServerError> {
         let mut out_of_budget = vec![];
         while let Some(task) = self.queue.peek()
@@ -169,7 +171,7 @@ impl Scheduler {
                     }
                 }
                 ScheduledTaskType::RateLimitGarbageCollect => {
-                    router.rate_limiter.garbage_collect();
+                    router.rate_limiter.garbage_collect(metrics);
                 }
             }
 

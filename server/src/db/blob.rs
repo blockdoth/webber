@@ -2,11 +2,9 @@ use std::error::Error;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
-use std::time::Instant;
 use std::{fs, vec};
 
 use crate::runtime::db::connection::Connection;
-use crate::runtime::misc::byte_stuff::{self};
 
 const BLOB_MAGIC: &[u8; 11] = b"SQLITEBLOB\0";
 const BLOB_FOOTER_SIZE: usize = 8 + BLOB_MAGIC.len();
@@ -68,9 +66,10 @@ impl Blob {
         Ok((old_exe_len - trailer_len) as u64)
     }
 
-    pub fn self_modify(path: &PathBuf, conn: &Connection) -> Result<(), Box<dyn Error>> {
-        let start_time = Instant::now();
-
+    pub fn self_modify(
+        path: &PathBuf,
+        conn: &Connection,
+    ) -> Result<(usize, usize), Box<dyn Error>> {
         let serialized = conn.serialize();
 
         let mut old_exe = File::open("/proc/self/exe")?;
@@ -87,7 +86,7 @@ impl Blob {
             .write(true)
             .open(&tmp)?;
 
-        let old_size = io::copy(&mut old_exe.take(blob_start), &mut tmp_file)?;
+        let exe_size = io::copy(&mut old_exe.take(blob_start), &mut tmp_file)?;
 
         Blob::write_blob(&mut tmp_file, &serialized)?;
 
@@ -96,14 +95,6 @@ impl Blob {
         // renames the executable, doesnt affect the currently running process
         fs::rename(&tmp, path)?;
 
-        let end_time = start_time.elapsed();
-        println!(
-            "Serialized db into {} bytes in {:?}, total blob size {}",
-            byte_stuff::pretty_bytes(serialized.len()),
-            end_time,
-            byte_stuff::pretty_bytes(old_size as usize + serialized.len()),
-        );
-
-        Ok(())
+        Ok((exe_size as usize, serialized.len()))
     }
 }

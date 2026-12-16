@@ -1,4 +1,5 @@
 use crate::API_DYN_LIB_PATH;
+use crate::runtime::metrics::metrics::Metrics;
 use crate::runtime::{
     assets::asset::AssetData,
     db::db::Db,
@@ -13,6 +14,11 @@ use std::{
     mem::transmute,
 };
 
+#[cfg(not(debug_assertions))]
+#[path = "../../../../api/src/types.rs"]
+pub mod types;
+
+
 const RESOLVE_ALL: c_int = 2;
 unsafe extern "C" {
     fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
@@ -20,8 +26,11 @@ unsafe extern "C" {
     fn dlclose(handle: *mut c_void) -> c_int;
 }
 
-pub type ApiHandlerFn =
-    fn(header: &HttpRequestHeader, body: AssetData, db: &Db) -> Result<AssetData, HttpServerError>;
+pub type ApiHandlerFn = fn(
+    header: &HttpRequestHeader,
+    body: AssetData,
+    ctx: ApiContext,
+) -> Result<AssetData, HttpServerError>;
 pub type GetApiHandlersFn = fn() -> HashMap<String, ApiHandlerFn>;
 
 #[derive(Debug)]
@@ -29,6 +38,11 @@ pub struct Api {
     handlers: HashMap<String, ApiHandlerFn>,
     api_lib_handle: Option<*mut c_void>,
     api_version: usize,
+}
+
+pub struct ApiContext<'a> {
+    pub metrics: &'a mut Metrics,
+    pub db: &'a Db,
 }
 
 impl Api {
@@ -81,7 +95,7 @@ impl Api {
     pub fn healh_check(
         _header: &HttpRequestHeader,
         _body: AssetData,
-        _db: &Db,
+        _ctx: ApiContext,
     ) -> Result<AssetData, HttpServerError> {
         Ok(AssetData::Empty)
     }
@@ -89,7 +103,7 @@ impl Api {
     pub fn healh_world(
         _header: &HttpRequestHeader,
         _body: AssetData,
-        _db: &Db,
+        _ctx: ApiContext,
     ) -> Result<AssetData, HttpServerError> {
         Ok(AssetData::Text("Hello World".into()))
     }
@@ -98,10 +112,10 @@ impl Api {
         &self,
         header: &HttpRequestHeader,
         body: AssetData,
-        db: &Db,
+        ctx: ApiContext,
     ) -> Result<AssetData, HttpServerError> {
         if let Some(handler) = self.handlers.get(header.path) {
-            handler(header, body, db)
+            handler(header, body, ctx)
         } else {
             Ok(AssetData::Empty)
         }
@@ -110,7 +124,7 @@ impl Api {
     pub fn test_handler(
         _header: &HttpRequestHeader,
         _body: AssetData,
-        _db: &Db,
+        _ctx: ApiContext,
     ) -> Result<AssetData, HttpServerError> {
         println!("ran test handler");
         Ok(AssetData::Empty)

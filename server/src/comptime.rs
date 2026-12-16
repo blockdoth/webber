@@ -192,7 +192,8 @@ fn gen_imports(out: &mut String) {
     out.push_str("use crate::runtime::markdown::parser::MarkdownParser;\n");
     out.push_str("use crate::runtime::config::config::DynamicRouteConfig;\n");
     out.push_str("use crate::runtime::config::config::StaticRouteConfig;\n");
-    out.push_str("use crate::runtime::server::ratelimiter::RateLimit;\n");
+    out.push_str("#[allow(unused_imports)]\n\n");
+    out.push_str("use crate::runtime::server::services::ratelimiter::RateLimit;\n");
     out.push_str("use std::collections::HashMap;\n");
     out.push_str("use std::borrow::Cow;\n");
     out.push_str("use std::time::{UNIX_EPOCH, Duration};\n");
