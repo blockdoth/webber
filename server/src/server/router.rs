@@ -35,6 +35,14 @@ pub struct StaticRoute {
     pub hidden: bool,
 }
 
+type ResolvedTemplate<'b> = Result<
+    (
+        &'b Result<Template, TemplateError>,
+        Option<&'b Result<Template, TemplateError>>,
+    ),
+    HttpServerError,
+>;
+
 impl StaticRoute {
     pub fn new(path: String, hidden: bool) -> Self {
         Self { path, hidden }
@@ -244,40 +252,46 @@ impl<'a> Router<'a> {
         };
 
         match self.static_routes.get(&interned_path) {
-            Some(route) if header.path == "/stats" => {
-                let stats = self
-                    .db
-                    .load_stats()
-                    .expect("TOPO improve error handeling to make this work")
-                    .to_template_value();
-                let local_context = LocalContext::new(&self.context, "stats", &stats);
-
-                let page = Self::render_template(
-                    &self.content.templates,
-                    &local_context,
-                    &route.path,
-                    render_buffer,
-                )?;
-
-                Ok(AssetDataRef::Html(page))
-            }
             Some(route) => {
-                let page = Self::render_template_cacheable(
-                    &self.content.templates,
-                    &self.context,
-                    &route.path,
-                    &route.path,
-                    render_buffer,
-                    template_cache,
-                )?;
-                if header.path == "/rss" {
-                    Ok(AssetDataRef::Text(page))
-                } else {
-                    Ok(AssetDataRef::Html(page))
+                let (template, parent) = self.resolve_template(&route.path)?;
+                match header.path {
+                    "/stats" => {
+                        let stats = self
+                            .db
+                            .load_stats()
+                            .expect("TOPO improve error handeling to make this work")
+                            .to_template_value();
+                        let local_context = LocalContext::new(&self.context, "stats", &stats);
+
+                        let page = Self::render_template(
+                            template,
+                            parent,
+                            &local_context,
+                            render_buffer,
+                            header.path,
+                        )?;
+                        Ok(AssetDataRef::Html(page))
+                    }
+
+                    _ => {
+                        let page = Self::render_template_cacheable(
+                            template,
+                            parent,
+                            &self.context,
+                            render_buffer,
+                            &route.path,
+                            &route.path,
+                            template_cache,
+                        )?;
+                        if header.path == "/rss" {
+                            Ok(AssetDataRef::Text(page))
+                        } else {
+                            Ok(AssetDataRef::Html(page))
+                        }
+                    }
                 }
             }
-
-            _ => match self.dynamic_routes.get(&interned_path) {
+            None => match self.dynamic_routes.get(&interned_path) {
                 Some(dyn_route) => {
                     let page_context_var = if let Some(TemplateValue::Object(posts)) =
                         self.context.lookup(&dyn_route.list_var_name)
@@ -293,15 +307,17 @@ impl<'a> Router<'a> {
                         page_context_var,
                     );
 
+                    let (template, parent) = self.resolve_template(&dyn_route.template_path)?;
+
                     let page = Self::render_template_cacheable(
-                        &self.content.templates,
+                        template,
+                        parent,
                         &local_context,
+                        render_buffer,
                         &dyn_route.template_path,
                         &dyn_route.slug,
-                        render_buffer,
                         template_cache,
                     )?;
-
                     Ok(AssetDataRef::Html(page))
                 }
 
@@ -315,16 +331,37 @@ impl<'a> Router<'a> {
         }
     }
 
+    fn resolve_template<'b>(&'b self, path: &str) -> ResolvedTemplate<'b> {
+        match self
+            .content
+            .templates
+            .get(path)
+            .ok_or(HttpServerError::NotFound)?
+        {
+            wrapped @ Ok(template) if let Some(parent) = &template.parent => {
+                let parent = self
+                    .content
+                    .templates
+                    .get(parent)
+                    .ok_or(HttpServerError::NotFound)?;
+                Ok((wrapped, Some(parent)))
+            }
+            template => Ok((template, None)),
+        }
+    }
+
     fn render_template_cacheable(
-        templates: &HashMap<String, Result<Template, TemplateError>>,
+        template: &Result<Template, TemplateError>,
+        parent_template: Option<&Result<Template, TemplateError>>,
         context: &dyn TemplateContext,
+        render_buffer: &'a mut String,
         path: &str,
         slug: &str,
-        render_buffer: &'a mut String,
         path_cache: &'a mut HashMap<String, String>,
     ) -> Result<&'a str, TemplateError> {
         if !path_cache.contains_key(slug) {
-            let rendered = Self::render_template(templates, context, path, render_buffer)?;
+            let rendered =
+                Self::render_template(template, parent_template, context, render_buffer, path)?;
             path_cache.insert(slug.to_owned(), rendered.to_owned());
         }
 
@@ -336,42 +373,24 @@ impl<'a> Router<'a> {
     }
 
     fn render_template(
-        templates: &HashMap<String, Result<Template, TemplateError>>,
+        template: &Result<Template, TemplateError>,
+        parent_template: Option<&Result<Template, TemplateError>>,
         context: &dyn TemplateContext,
-        path: &str,
         render_buffer: &'a mut String,
+        url: &str,
     ) -> Result<&'a str, TemplateError> {
-        //TODO unfuck
-        let mut slug = path.strip_suffix(".html").unwrap_or(path);
-        slug = slug.strip_prefix("content/templates/pages").unwrap_or(slug);
-        let url = &slug.to_string().to_template_value();
-
+        let url = &url.to_string().to_template_value();
         let context = LocalContext::new(context, "current_page_url", url);
 
-        match templates.get(path).expect("invariant because of router") {
-            Ok(template) => {
-                if let Some(parent_path) = &template.parent {
-                    match templates
-                        .get(parent_path)
-                        .unwrap_or_else(|| panic!(r#"Parent template not found: {parent_path}"#))
-                    {
-                        Ok(parent_template) => {
-                            if parent_template.parent.is_some() {
-                                todo!("nested parents")
-                            } else {
-                                template.render_with_parent(
-                                    &context,
-                                    parent_template,
-                                    render_buffer,
-                                )
-                            }
-                        }
-                        Err(err) => Err(err.clone().enhance_error(template, None)),
-                    }
-                } else {
-                    template.render(&context, render_buffer)
+        match template {
+            Ok(template) if let Some(parent_template) = parent_template => match parent_template {
+                Ok(parent_template) => {
+                    template.render_with_parent(&context, parent_template, render_buffer)
                 }
-            }
+                Err(err) => Err(err.clone().enhance_error(template, None)),
+            },
+
+            Ok(template) => template.render(&context, render_buffer),
             Err(template_error) => Err(template_error.clone()),
         }
     }

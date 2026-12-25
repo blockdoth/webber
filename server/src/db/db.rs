@@ -118,15 +118,15 @@ impl Db {
         let now = Instant::now();
 
         if self.current_cache_count != 0 {
-            if let e@Err(_) = self.sync_metric_cache() {
+            if let e @ Err(_) = self.sync_metric_cache() {
                 self.get_metrics_mut().sync.observe_fail(now.elapsed());
                 return e;
             }
 
             if self.unsynced {
-                let (exe_size, db_size) = match
-                    Blob::self_modify(&self.executable_path, &self.connection) {
-                        Ok(tupple@(_, _)) => tupple,
+                let (exe_size, db_size) =
+                    match Blob::self_modify(&self.executable_path, &self.connection) {
+                        Ok(tupple @ (_, _)) => tupple,
                         Err(e) => {
                             self.get_metrics_mut().sync.observe_fail(now.elapsed());
                             return Err(e);

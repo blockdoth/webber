@@ -97,7 +97,7 @@ fn construct_context(content: &Content, config: &Config) -> Context {
             _ => {}
         }
 
-        context.insert_global(var_name, templates_value); // TODO remove clone
+        context.insert_global(var_name, templates_value);
     }
     #[cfg(generated)]
     {

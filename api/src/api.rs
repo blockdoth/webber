@@ -14,11 +14,10 @@ use crate::runtime::server::services::api::ApiContext;
 use crate::runtime::server::services::api::ApiHandlerFn;
 
 #[cfg(debug_assertions)]
-use crate::types::{TestJsonObject, TestJson};
+use crate::types::{TestJson, TestJsonObject};
 
 #[cfg(not(debug_assertions))]
-use crate::runtime::server::services::api::types::{TestJsonObject, TestJson};
-
+use crate::runtime::server::services::api::types::{TestJson, TestJsonObject};
 
 #[unsafe(no_mangle)]
 pub fn register_handlers() -> HashMap<String, ApiHandlerFn> {

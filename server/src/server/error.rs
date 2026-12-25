@@ -80,6 +80,7 @@ pub enum HttpServerError {
     StreamWriteFailed(std::io::Error),
     MalformedRequest,
     UnexpectedDisconnect,
+    NotFound,
     InvalidRequestType(String),
     Todo,
 }
@@ -96,6 +97,7 @@ impl Display for HttpServerError {
             Self::Todo => write!(f, "operation not implemented"),
             Self::MalformedRequest => write!(f, "Malformed request"),
             Self::UnexpectedDisconnect => write!(f, "Unexpected disconnect"),
+            Self::NotFound => write!(f, "Not Found"),
         }
     }
 }

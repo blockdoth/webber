@@ -18,7 +18,6 @@ use std::{
 #[path = "../../../../api/src/types.rs"]
 pub mod types;
 
-
 const RESOLVE_ALL: c_int = 2;
 unsafe extern "C" {
     fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;

@@ -102,7 +102,10 @@ impl HttpServer {
                         &mut metrics,
                     )?;
                     metrics.connections.active.dec();
-                    metrics.connections.connection_duration.observe(conn.created.elapsed());
+                    metrics
+                        .connections
+                        .connection_duration
+                        .observe(conn.created.elapsed());
                 } else {
                     break;
                 }

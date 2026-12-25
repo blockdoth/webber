@@ -152,12 +152,12 @@ impl OperationMetrics {
         }
     }
 
-    pub fn observe_fail(&mut self, duration:Duration) {
+    pub fn observe_fail(&mut self, duration: Duration) {
         self.duration.borrow_mut().observe(duration);
         self.total.borrow_mut().inc();
         self.errors.borrow_mut().inc();
     }
-    pub fn observe_succes(&mut self, duration:Duration) {
+    pub fn observe_succes(&mut self, duration: Duration) {
         self.duration.borrow_mut().observe(duration);
         self.total.borrow_mut().inc();
         self.last_success_timestamp.borrow_mut().set(
