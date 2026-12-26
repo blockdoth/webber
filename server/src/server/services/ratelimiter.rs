@@ -8,7 +8,7 @@ use std::{
 use crate::runtime::{
     config::config::Config,
     metrics::metrics::Metrics,
-    server::string_cache::{InternedString, StringCache},
+    server::cache::{InternedString, StringCache},
 };
 
 #[derive(Debug)]

@@ -11,20 +11,16 @@ pub mod templating;
 
 #[cfg(generated)]
 use crate::runtime::misc::date::Date;
-use std::net::TcpListener;
 
 use crate::runtime::{
     assets::content::Content,
     config::{config::Config, parser::TomlishValue},
     db::db::Db,
-    metrics::metrics::Metrics,
     misc::{
         cli::{self},
         sighandlers::{self},
     },
-    server::{
-        error::ServerError, router::Router, server::HttpServer, services::timer_queue::Scheduler,
-    },
+    server::{error::ServerError, server::HttpServer},
     templating::context::Context,
 };
 
@@ -51,7 +47,7 @@ pub fn runtime() -> Result<(), ServerError> {
     sighandlers::register_signal_handlers();
     let mut db = Db::init()?;
     loop {
-        match start_server(config.populate_env(), &mut db) {
+        match HttpServer::new(config.populate_env(), &mut db).serve() {
             Err(ServerError::ReloadConfig(new_config)) => {
                 println!("Restarting server");
                 db.sync()?;
@@ -60,27 +56,6 @@ pub fn runtime() -> Result<(), ServerError> {
             e => return e,
         }
     }
-}
-
-pub fn start_server(config: Config, db: &mut Db) -> Result<(), ServerError> {
-    // db.test_counter()?;
-    // db.sync()?;
-
-    let content = Content::load_embedded();
-    // println!("{:?}", content.assets.collect_kv_mut().iter().map(|(a,_)| a.to_string_lossy()).collect::<String>());
-
-    let context = construct_context(&content, &config);
-    let socket_addr = format!("{}:{}", config.host, config.port);
-
-    let scheduler = Scheduler::from_config(&config);
-    let router = Router::from_config(config, content, context, db);
-
-    let listener: TcpListener = TcpListener::bind(&socket_addr).expect("Unable to bind to socket");
-    println!("Started listening on socket http://{socket_addr}");
-
-    let metrics = Metrics::new();
-
-    HttpServer::new().serve(listener, router, scheduler, metrics)
 }
 
 fn construct_context(content: &Content, config: &Config) -> Context {

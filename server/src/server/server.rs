@@ -1,39 +1,74 @@
 use std::fmt::Debug;
 use std::io::{self, Write};
 use std::net::{TcpListener, TcpStream};
+use std::time::{Duration, Instant};
 use std::vec;
 use std::{os::fd::AsRawFd, os::raw::c_int};
 
+use crate::API_DYN_LIB_PATH;
 use crate::runtime::assets::asset::{AssetData, AssetDataRef, AssetTyp};
+use crate::runtime::config::config::Config;
+use crate::runtime::db::db::Db;
 use crate::runtime::metrics::metrics::Metrics;
 use crate::runtime::misc::byte_stuff::{base64, sha1};
+use crate::runtime::server::cache::Cache;
 use crate::runtime::server::error::{HttpResponseCode, HttpServerError};
 use crate::runtime::server::router::Router;
+use crate::runtime::server::services::api::Api;
+use crate::runtime::server::services::ratelimiter::RateLimiter;
+use crate::runtime::server::services::timer_queue::Scheduler;
+use crate::runtime::server::state::State;
 
 unsafe extern "C" {
     fn listen(fd: c_int, backlog: c_int) -> c_int;
 }
 
-pub struct HttpServer {
+pub struct HttpServer<'a> {
     pub response_buffer: Vec<u8>,
     pub render_buffer: String,
     #[cfg(debug_assertions)]
     pub active_streams: Vec<TcpStream>,
+
+    pub router: Router,
+    pub state: State<'a>,
+    pub listener: TcpListener,
+    pub metrics: Metrics,
+    pub cache: Cache,
+    pub scheduler: Scheduler,
+    pub api: Api,
+    pub rate_limiter: RateLimiter,
 }
 
-impl Default for HttpServer {
-    fn default() -> Self {
-        Self::new()
-    }
-}
+impl<'a> HttpServer<'a> {
+    pub fn new(config: Config, db: &'a mut Db) -> Self {
+        let socket_addr = format!("{}:{}", config.host, config.port);
 
-impl HttpServer {
-    pub fn new() -> Self {
+        let mut cache = Cache::new();
+        let mut state = State::new(&config, db);
+        let mut rate_limiter = RateLimiter::from_config(&config);
+        let scheduler = Scheduler::from_config(&config);
+        let router = Router::new(config, &mut cache, &mut state, &mut rate_limiter);
+
+        let api = Api::new(API_DYN_LIB_PATH, 0);
+        let metrics = Metrics::new();
+
+        let listener: TcpListener =
+            TcpListener::bind(&socket_addr).expect("Unable to bind to socket");
+        println!("Started listening on socket http://{socket_addr}");
+
         Self {
             response_buffer: Vec::with_capacity(64 * 1024),
             render_buffer: String::with_capacity(64 * 1024),
             #[cfg(debug_assertions)]
             active_streams: vec![],
+            router,
+            state,
+            listener,
+            metrics,
+            cache,
+            scheduler,
+            api,
+            rate_limiter,
         }
     }
     pub fn set_backlog(listener: &TcpListener, backlog: c_int) -> io::Result<()> {
@@ -85,7 +120,6 @@ impl HttpServer {
         &mut self,
         header: &HttpRequestHeader,
         stream: &mut TcpStream,
-        metrics: &mut Metrics,
     ) -> Result<(), HttpServerError> {
         if let Some(_) = header.upgrade
             && let Some(sec_websocket_key) = header.sec_websocket_key
@@ -109,7 +143,7 @@ impl HttpServer {
                 AssetDataRef::Text("Invalid websocket upgrade request"),
                 &mut self.response_buffer,
                 stream,
-                metrics,
+                &mut self.metrics,
             )?;
         }
         Ok(())
@@ -125,10 +159,10 @@ impl HttpServer {
         Ok(())
     }
 
-    pub fn parse_request<'a>(
-        buffer: &'a [u8],
+    pub fn parse_request<'b>(
+        buffer: &'b [u8],
         metrics: &mut Metrics,
-    ) -> Result<(HttpRequestHeader<'a>, AssetData), HttpServerError> {
+    ) -> Result<(HttpRequestHeader<'b>, AssetData), HttpServerError> {
         if let Some(pos) = buffer.windows(4).position(|window| window == b"\r\n\r\n") {
             let header_str = str::from_utf8(&buffer[..pos])
                 .map_err(|_| HttpServerError::MalformedRequest)
@@ -147,10 +181,10 @@ impl HttpServer {
         }
     }
 
-    pub fn send_response<'a>(
+    pub fn send_response<'b>(
         code: HttpResponseCode,
-        content: AssetDataRef<'a>,
-        response_buffer: &'a mut Vec<u8>,
+        content: AssetDataRef<'b>,
+        response_buffer: &'b mut Vec<u8>,
         stream: &mut TcpStream,
         metrics: &mut Metrics,
     ) -> Result<(), HttpServerError> {
@@ -210,10 +244,8 @@ impl HttpServer {
 
     pub fn build_error_response(
         &mut self,
-        router: &Router,
         err: HttpServerError,
         stream: &mut TcpStream,
-        metrics: &mut Metrics,
     ) -> Result<(), HttpServerError> {
         match err {
             HttpServerError::Redirect(redirect_path) => Self::send_response(
@@ -221,14 +253,15 @@ impl HttpServer {
                 AssetDataRef::Empty,
                 &mut self.response_buffer,
                 stream,
-                metrics,
+                &mut self.metrics,
             ),
 
             HttpServerError::TemplatingError(err) => {
-                let error_template = router
+                let error_template = self
+                    .router
                     .error_page
                     .as_ref()
-                    .and_then(|path| router.content.templates.get(path))
+                    .and_then(|path| self.state.content.templates.get(path))
                     .and_then(|result| result.as_ref().ok());
                 let err_str = err.render_error(error_template, &mut self.render_buffer);
 
@@ -237,7 +270,7 @@ impl HttpServer {
                     AssetDataRef::Html(&err_str),
                     &mut self.response_buffer,
                     stream,
-                    metrics,
+                    &mut self.metrics,
                 )
             }
 
@@ -249,7 +282,7 @@ impl HttpServer {
                     AssetDataRef::Empty,
                     &mut self.response_buffer,
                     stream,
-                    metrics,
+                    &mut self.metrics,
                 )
             }
         }
@@ -352,5 +385,53 @@ impl<'a> HttpRequestHeader<'a> {
             .unwrap_or(path.len());
 
         &path[..end]
+    }
+}
+
+pub struct Connection {
+    pub stream: TcpStream,
+    pub created: Instant,
+    pub last_polled: Option<Instant>,
+    pub polled_count: u64,
+}
+
+impl Connection {
+    pub fn new(stream: TcpStream) -> Self {
+        Connection {
+            created: Instant::now(),
+            stream,
+            last_polled: None,
+            polled_count: 0,
+        }
+    }
+
+    pub fn polled(&mut self) {
+        self.last_polled = Some(Instant::now());
+        self.polled_count += 1;
+    }
+
+    fn priority(&self) -> Option<Instant> {
+        self.last_polled.map(|last| {
+            last - Duration::from_millis(self.polled_count) // Some heuristic
+        })
+    }
+}
+
+impl PartialEq for Connection {
+    fn eq(&self, other: &Self) -> bool {
+        self.last_polled == other.last_polled && self.polled_count == other.polled_count
+    }
+}
+
+impl Eq for Connection {}
+impl PartialOrd for Connection {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Connection {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.priority().cmp(&other.priority())
     }
 }

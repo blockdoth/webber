@@ -1,5 +1,27 @@
 use core::fmt;
-use std::{borrow::Borrow, ops::Deref, rc::Rc};
+use std::{borrow::Borrow, collections::HashMap, ops::Deref, rc::Rc};
+
+const READ_BUFFER_SIZE: usize = 8192;
+
+#[derive(Debug)]
+pub struct Cache {
+    pub string_cache: StringCache,
+    pub template_cache: HashMap<String, String>,
+}
+
+impl Cache {
+    pub fn new() -> Self {
+        Self {
+            string_cache: StringCache::new(),
+            template_cache: HashMap::new(),
+        }
+    }
+}
+impl Default for Cache {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 #[derive(Debug)]
 pub struct StringCache {

@@ -86,12 +86,12 @@ impl Api {
 
     pub fn default_handlers() -> HashMap<String, ApiHandlerFn> {
         hash_map! {
-            "/api/health".to_owned() => Api::healh_check as ApiHandlerFn,
-            "/api/hello_world".to_owned() => Api::healh_world as ApiHandlerFn,
+            "/api/health".to_owned() => Api::health_check as ApiHandlerFn,
+            "/api/hello_world".to_owned() => Api::health_world as ApiHandlerFn,
         }
     }
 
-    pub fn healh_check(
+    pub fn health_check(
         _header: &HttpRequestHeader,
         _body: AssetData,
         _ctx: ApiContext,
@@ -99,7 +99,7 @@ impl Api {
         Ok(AssetData::Empty)
     }
 
-    pub fn healh_world(
+    pub fn health_world(
         _header: &HttpRequestHeader,
         _body: AssetData,
         _ctx: ApiContext,

@@ -8,6 +8,9 @@ use std::path::Path;
 use std::rc::Rc;
 use std::time::SystemTime;
 
+use crate::runtime::assets::content::Content;
+use crate::runtime::server::cache::Cache;
+use crate::runtime::server::error::HttpServerError;
 use crate::runtime::templating::context::{LocalContext, TemplateContext};
 use crate::runtime::templating::error::TemplateErrorMsg;
 use crate::runtime::templating::parser::ForIterBind;
@@ -16,6 +19,14 @@ use crate::runtime::templating::parser::{TemplateNode, TemplateNodeTyp, Template
 use crate::runtime::templating::values::TemplateValueKind;
 use crate::runtime::templating::values::ToTemplateValue;
 use crate::runtime::templating::{error::TemplateError, values::TemplateValue};
+
+type ResolvedTemplate<'b> = Result<
+    (
+        &'b Result<Template, TemplateError>,
+        Option<&'b Result<Template, TemplateError>>,
+    ),
+    HttpServerError,
+>;
 
 #[derive(Debug)]
 pub struct Template {
@@ -166,5 +177,70 @@ impl Template {
         }
 
         Ok(())
+    }
+
+    pub fn resolve_template<'b>(content: &'b mut Content, path: &str) -> ResolvedTemplate<'b> {
+        match content
+            .templates
+            .get(path)
+            .ok_or(HttpServerError::NotFound)?
+        {
+            wrapped @ Ok(template) if let Some(parent) = &template.parent => {
+                let parent = content
+                    .templates
+                    .get(parent)
+                    .ok_or(HttpServerError::NotFound)?;
+                Ok((wrapped, Some(parent)))
+            }
+            template => Ok((template, None)),
+        }
+    }
+
+    pub fn render_template_cacheable<'b>(
+        template: &Result<Template, TemplateError>,
+        parent_template: Option<&Result<Template, TemplateError>>,
+        context: &dyn TemplateContext,
+        render_buffer: &'b mut String,
+        path: &str,
+        slug: &str,
+        cache: &'b mut Cache,
+    ) -> Result<&'b str, TemplateError> {
+        if !cache.template_cache.contains_key(slug) {
+            let rendered =
+                Self::render_template(template, parent_template, context, render_buffer, path)?;
+            cache
+                .template_cache
+                .insert(slug.to_owned(), rendered.to_owned());
+        }
+
+        let (_, rendered) = cache
+            .template_cache
+            .get_key_value(slug)
+            .expect("value was just cached");
+
+        Ok(rendered)
+    }
+
+    pub fn render_template<'b>(
+        template: &Result<Template, TemplateError>,
+        parent_template: Option<&Result<Template, TemplateError>>,
+        context: &dyn TemplateContext,
+        render_buffer: &'b mut String,
+        url: &str,
+    ) -> Result<&'b str, TemplateError> {
+        let url = &url.to_string().to_template_value();
+        let context = LocalContext::new(context, "current_page_url", url);
+
+        match template {
+            Ok(template) if let Some(parent_template) = parent_template => match parent_template {
+                Ok(parent_template) => {
+                    template.render_with_parent(&context, parent_template, render_buffer)
+                }
+                Err(err) => Err(err.clone().enhance_error(template, None)),
+            },
+
+            Ok(template) => template.render(&context, render_buffer),
+            Err(template_error) => Err(template_error.clone()),
+        }
     }
 }

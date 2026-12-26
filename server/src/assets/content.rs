@@ -17,6 +17,8 @@ use crate::runtime::config::parser::insert_nested;
 use crate::runtime::jpeg::errors::ImageParseError;
 use crate::runtime::server::error::ServerError;
 use crate::runtime::server::router::Router;
+use crate::runtime::server::services::api::Api;
+use crate::runtime::server::state::State;
 use crate::runtime::templating::context::Context;
 use crate::runtime::templating::error::TemplateError;
 use crate::runtime::templating::render::Template;
@@ -53,23 +55,25 @@ impl Content {
     }
 
     // TODO cleanup
-    pub fn check_update(router: &mut Router) -> Result<bool, ServerError> {
-        router.content.check_server_config_update()?;
-        Content::check_api_lib_update(router)?;
+    pub fn check_update(
+        router: &Router,
+        state: &mut State,
+        api: &mut Api,
+    ) -> Result<bool, ServerError> {
+        state.content.check_server_config_update()?;
+        Content::check_api_lib_update(&mut state.content, api, &router.api_lib_path)?;
 
-        let (assets_changed, updated) = router
+        let (assets_changed, updated) = state
             .content
             .update_assets(&router.asset_path, &router.generated_path)?;
 
         if assets_changed {
-            router.content.update_asset_content(
-                &mut router.context,
-                &updated,
-                &router.asset_path,
-            )?;
+            state
+                .content
+                .update_asset_content(&mut state.context, &updated, &router.asset_path)?;
         }
 
-        let templates_changed = router.content.update_templates(&router.template_path)?;
+        let templates_changed = state.content.update_templates(&router.template_path)?;
 
         Ok(templates_changed || assets_changed)
     }
@@ -87,8 +91,12 @@ impl Content {
         }
     }
 
-    pub fn check_api_lib_update(router: &mut Router) -> Result<(), ServerError> {
-        let path = PathBuf::from(&router.api_lib_path);
+    pub fn check_api_lib_update(
+        content: &mut Content,
+        api: &mut Api,
+        path: &str,
+    ) -> Result<(), ServerError> {
+        let path = PathBuf::from(path);
 
         let paths = walk_dir(path);
 
@@ -97,10 +105,10 @@ impl Content {
         for path in paths {
             if let Ok(metadata) = path.metadata()
                 && let Ok(modified) = metadata.modified()
-                && modified > router.content.last_api_lib_update
+                && modified > content.last_api_lib_update
             {
-                router.content.last_api_lib_update = SystemTime::now();
-                router.api.reload_api();
+                content.last_api_lib_update = SystemTime::now();
+                api.reload_api();
                 return Ok(());
             }
         }

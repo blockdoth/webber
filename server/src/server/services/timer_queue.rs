@@ -1,14 +1,13 @@
 use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::BinaryHeap;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::runtime::assets::content::Content;
 use crate::runtime::config::config::Config;
-use crate::runtime::metrics::metrics::Metrics;
 use crate::runtime::misc::date::Date;
 use crate::runtime::server::error::ServerError;
-use crate::runtime::server::router::Router;
 use crate::runtime::server::server::HttpServer;
+
 use crate::runtime::templating::values::TemplateValue;
 
 #[derive(Debug, Copy, Clone, PartialEq, PartialOrd)]
@@ -19,8 +18,8 @@ pub enum ScheduledTaskType {
     UpdateNow,
     RateLimitGarbageCollect,
 }
-#[derive(Debug)]
 
+#[derive(Debug)]
 pub struct ScheduledTask {
     delay: Duration,
     deadline: Instant,
@@ -49,6 +48,7 @@ impl Ord for ScheduledTask {
     }
 }
 
+#[derive(Debug)]
 pub struct Scheduler {
     queue: BinaryHeap<ScheduledTask>,
 }
@@ -133,19 +133,23 @@ impl Scheduler {
         });
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn execute_due_tasks_with_budget(
-        &mut self,
         server: &mut HttpServer,
-        router: &mut Router,
-        template_cache: &mut HashMap<String, String>,
+        // state: &mut State,
+        // cache: &mut Cache,
+        // metrics: &mut Metrics,
+        // router: &Router,
+        // rate_limiter: &mut RateLimiter,
+        // api: &mut Api,
+        // #[cfg(debug_assertions)] active_streams: &mut Vec<TcpStream>,
         budget: Duration,
-        metrics: &mut Metrics,
     ) -> Result<(), ServerError> {
         let mut out_of_budget = vec![];
-        while let Some(task) = self.queue.peek()
+        while let Some(task) = server.scheduler.queue.peek()
             && task.deadline <= Instant::now()
         {
-            let mut task = self.queue.pop().unwrap();
+            let mut task = server.scheduler.queue.pop().unwrap();
             if task.expected_duration >= budget && task.deadline + MAX_POSTPONE >= Instant::now() {
                 out_of_budget.push(task);
                 // println!("skipped task because expected duration is not within budget");
@@ -155,23 +159,25 @@ impl Scheduler {
             let task_duration_start = Instant::now();
             match task.typ {
                 ScheduledTaskType::SyncDatabase => {
-                    router.db.sync()?;
+                    server.state.db.sync()?;
                 }
                 #[cfg(debug_assertions)]
                 ScheduledTaskType::UpdateContent => {
-                    if Content::check_update(router)? {
-                        template_cache.clear();
-                        server.reload_websockets();
+                    if Content::check_update(&server.router, &mut server.state, &mut server.api)? {
+                        server.cache.template_cache.clear();
+                        server.reload_websockets()
                     }
                 }
                 ScheduledTaskType::UpdateNow => {
-                    if let Some(TemplateValue::Date(now_var)) = router.context.lookup_mut("now") {
+                    if let Some(TemplateValue::Date(now_var)) =
+                        server.state.context.lookup_mut("now")
+                    {
                         *now_var = Date::days().expect("todo better error handling");
-                        template_cache.clear();
+                        server.cache.template_cache.clear();
                     }
                 }
                 ScheduledTaskType::RateLimitGarbageCollect => {
-                    router.rate_limiter.garbage_collect(metrics);
+                    server.rate_limiter.garbage_collect(&mut server.metrics);
                 }
             }
 
@@ -183,10 +189,10 @@ impl Scheduler {
                     EXPECTED_TASK_DURATION_BOUND,
                 );
                 task.deadline = Instant::now() + task.delay;
-                self.queue.push(task);
+                server.scheduler.queue.push(task);
             }
         }
-        self.queue.extend(out_of_budget);
+        server.scheduler.queue.extend(out_of_budget);
 
         Ok(())
     }
