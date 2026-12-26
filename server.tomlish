@@ -45,6 +45,7 @@ rss         = @templates/rss.html
 posts       = @gen/posts/
 cool_blogs  = @gen/cool_blogs
 quotes      = @gen/quotes_collection
+thoughts    = @gen/thought_stream
 about       = @gen/about.md
 gallery     = @assets/gallery/
 domain      = "blockdoth.dev"
@@ -53,6 +54,7 @@ domain      = "blockdoth.dev"
 /home       = { path = @templates/pages/home.html }
 /posts      = @templates/pages/posts.html
 /quotes     = @templates/pages/quotes.html
+/thoughts   = @templates/pages/thoughts.html
 /gallery    = @templates/pages/gallery.html
 /stats      = @templates/pages/stats.html
 /about      = @templates/pages/about.html
