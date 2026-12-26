@@ -7,6 +7,10 @@ pub struct HttpMetrics {
     pub requests_total: Counter,
     pub request_duration: Histogram,
 
+    pub api_duration: Histogram,
+    pub static_asset_duration: Histogram,
+    pub template_page_duration: Histogram,
+
     pub responses_2xx_total: Counter,
     pub responses_3xx_total: Counter,
     pub responses_4xx_total: Counter,
@@ -21,10 +25,10 @@ impl HttpMetrics {
         match code {
             HttpResponseCode::Ok => self.responses_2xx_total.inc(),
             HttpResponseCode::Redirect(_) => self.responses_3xx_total.inc(),
-            HttpResponseCode::BadRequest => self.responses_3xx_total.inc(),
+            HttpResponseCode::BadRequest => self.responses_4xx_total.inc(),
             HttpResponseCode::NotFound => self.responses_4xx_total.inc(),
             HttpResponseCode::InternalServer => self.responses_5xx_total.inc(),
-            HttpResponseCode::RateLimit => self.responses_3xx_total.inc(),
+            HttpResponseCode::RateLimit => self.responses_4xx_total.inc(),
         }
     }
 }
@@ -41,6 +45,29 @@ pub struct ConnectionMetrics {
 
     pub connection_duration: Histogram,
     pub reqeue_count: Counter,
+    pub requeues_per_connection: Histogram,
+}
+
+pub struct RenderingMetrics {
+    pub render_duration: Histogram,
+    pub template_cache_hits: Counter,
+    pub template_cache_misses: Counter,
+}
+
+impl RenderingMetrics {
+    pub fn new() -> Self {
+        Self {
+            render_duration: Histogram::new(),
+            template_cache_hits: Counter::new(),
+            template_cache_misses: Counter::new(),
+        }
+    }
+}
+
+impl Default for RenderingMetrics {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 pub struct RateLimiterMetrics {
@@ -66,6 +93,7 @@ pub struct DatabaseMetrics {
     pub db_size_bytes: Gauge,
 }
 
+#[allow(clippy::new_without_default)]
 impl DatabaseMetrics {
     pub fn new() -> Self {
         Self {
@@ -77,11 +105,5 @@ impl DatabaseMetrics {
             sync_pending_changes: Gauge::new(),
             db_size_bytes: Gauge::new(),
         }
-    }
-}
-
-impl Default for DatabaseMetrics {
-    fn default() -> Self {
-        Self::new()
     }
 }

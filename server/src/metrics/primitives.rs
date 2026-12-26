@@ -10,9 +10,6 @@ impl Counter {
     pub const fn new() -> Self {
         Self(0)
     }
-    pub const fn new_at(init: u64) -> Self {
-        Self(init)
-    }
 
     pub fn inc(&mut self) {
         self.0 += 1;
@@ -39,6 +36,10 @@ pub struct Gauge(i64);
 impl Gauge {
     pub const fn new() -> Self {
         Self(0)
+    }
+
+    pub const fn new_at(init: i64) -> Self {
+        Self(init)
     }
 
     pub fn set(&mut self, value: i64) {

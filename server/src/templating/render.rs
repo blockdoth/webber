@@ -9,6 +9,7 @@ use std::rc::Rc;
 use std::time::SystemTime;
 
 use crate::runtime::assets::content::Content;
+use crate::runtime::metrics::metrics::Metrics;
 use crate::runtime::server::cache::Cache;
 use crate::runtime::server::error::HttpServerError;
 use crate::runtime::templating::context::{LocalContext, TemplateContext};
@@ -196,6 +197,7 @@ impl Template {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn render_template_cacheable<'b>(
         template: &Result<Template, TemplateError>,
         parent_template: Option<&Result<Template, TemplateError>>,
@@ -204,21 +206,29 @@ impl Template {
         path: &str,
         slug: &str,
         cache: &'b mut Cache,
+        metrics: &mut Metrics,
     ) -> Result<&'b str, TemplateError> {
-        if !cache.template_cache.contains_key(slug) {
+        if cache.template_cache.contains_key(slug) {
+            metrics.rendering.template_cache_hits.inc();
+            let (_, rendered) = cache
+                .template_cache
+                .get_key_value(slug)
+                .expect("value was just cached");
+            Ok(rendered)
+        } else {
+            metrics.rendering.template_cache_misses.inc();
+            let render_start = std::time::Instant::now();
             let rendered =
                 Self::render_template(template, parent_template, context, render_buffer, path)?;
+            metrics
+                .rendering
+                .render_duration
+                .observe(render_start.elapsed());
             cache
                 .template_cache
                 .insert(slug.to_owned(), rendered.to_owned());
+            Ok(rendered)
         }
-
-        let (_, rendered) = cache
-            .template_cache
-            .get_key_value(slug)
-            .expect("value was just cached");
-
-        Ok(rendered)
     }
 
     pub fn render_template<'b>(

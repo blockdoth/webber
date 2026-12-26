@@ -8,6 +8,7 @@ use std::time::Instant;
 
 use crate::runtime::assets::asset::AssetData;
 use crate::runtime::assets::asset::AssetDataRef;
+use crate::runtime::metrics::metrics::Metrics;
 use crate::runtime::misc::sighandlers::SHUTDOWN;
 use crate::runtime::server::cache::Cache;
 use crate::runtime::server::error::IoError;
@@ -41,17 +42,14 @@ impl<'a> HttpServer<'a> {
         let mut last_request = Instant::now();
         let mut average_time_between_requests = Duration::from_secs(1);
 
-        let accept_division = 0.1;
-        let time_slice = Duration::from_millis(10);
-
-        let max_accept_time = time_slice.mul_f64(accept_division);
-        let max_handle_time = time_slice.mul_f64(1.0 - accept_division);
+        const MAX_ACCEPT_PER_ITER: usize = 64;
+        const MAX_HANDLE_PER_ITER: usize = 64;
 
         let mut connections: BinaryHeap<Reverse<Connection>> = BinaryHeap::new();
 
         while !SHUTDOWN.load(Ordering::Relaxed) {
             let start_loop_iter = Instant::now();
-            while start_loop_iter.elapsed() < max_accept_time {
+            for _ in 0..MAX_ACCEPT_PER_ITER {
                 match self.listener.accept() {
                     Ok((stream, _peer_addr)) => {
                         let now = Instant::now();
@@ -71,7 +69,7 @@ impl<'a> HttpServer<'a> {
                 }
             }
 
-            while start_loop_iter.elapsed() < max_handle_time {
+            for _ in 0..MAX_HANDLE_PER_ITER {
                 if let Some(Reverse(mut conn)) = connections.pop() {
                     let request_slice = match Self::read_request(&mut conn.stream, &mut read_buffer)
                     {
@@ -83,12 +81,10 @@ impl<'a> HttpServer<'a> {
                             continue;
                         }
                         Err(IoError::ConnectionClosed) => {
-                            self.metrics.connections.closed_total.inc();
                             continue;
                         }
                         Err(IoError::Io(err)) => {
                             println!("{err:?}");
-                            self.metrics.connections.closed_total.inc();
                             self.metrics.connections.read_errors_total.inc();
                             continue;
                         }
@@ -96,6 +92,11 @@ impl<'a> HttpServer<'a> {
 
                     self.handle_request(request_slice, &mut conn.stream)?;
                     self.metrics.connections.active.dec();
+                    self.metrics.connections.closed_total.inc();
+                    self.metrics
+                        .connections
+                        .requeues_per_connection
+                        .observe(Duration::from_micros(conn.polled_count));
                     self.metrics
                         .connections
                         .connection_duration
@@ -172,6 +173,21 @@ impl<'a> HttpServer<'a> {
 
         let duration = start_timer.elapsed();
         self.metrics.http.request_duration.observe(duration);
+
+        if header.path.starts_with("/api") {
+            self.metrics.http.api_duration.observe(duration);
+        } else if header.path.ends_with(".css")
+            || header.path.ends_with(".js")
+            || header.path.ends_with(".png")
+            || header.path.ends_with(".ico")
+            || header.path.ends_with(".svg")
+            || header.path.ends_with(".woff2")
+        {
+            self.metrics.http.static_asset_duration.observe(duration);
+        } else if header.path != "/api/metrics" {
+            self.metrics.http.template_page_duration.observe(duration);
+        }
+
         self.state.db.save_page_hit(header.path, duration)?;
 
         Ok(())
@@ -256,6 +272,7 @@ impl<'a> HttpServer<'a> {
                 &mut self.router,
                 &mut self.cache,
                 &mut self.state,
+                &mut self.metrics,
             ) {
                 Ok(content) => {
                     return Self::send_response(
@@ -300,6 +317,7 @@ impl<'a> HttpServer<'a> {
         router: &mut Router,
         cache: &'b mut Cache,
         state: &mut State,
+        metrics: &mut Metrics,
     ) -> Result<AssetDataRef<'b>, HttpServerError> {
         let interned_path = match cache.string_cache.get(header.path) {
             Some(str) => str,
@@ -341,6 +359,7 @@ impl<'a> HttpServer<'a> {
                             &route.path,
                             &route.path,
                             cache,
+                            metrics,
                         )?;
                         if header.path == "/rss" {
                             Ok(AssetDataRef::Text(page))
@@ -377,6 +396,7 @@ impl<'a> HttpServer<'a> {
                         &dyn_route.template_path,
                         &dyn_route.slug,
                         cache,
+                        metrics,
                     )?;
                     Ok(AssetDataRef::Html(page))
                 }

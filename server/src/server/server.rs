@@ -293,6 +293,7 @@ impl<'a> HttpServer<'a> {
 pub struct HttpRequestHeader<'a> {
     _typ: HttpRequestType,
     pub path: &'a str,
+    pub query: Option<&'a str>,
     _origin: Option<&'a str>,
     _user_agent: Option<&'a str>,
     pub sec_websocket_key: Option<&'a str>,
@@ -320,8 +321,8 @@ impl<'a> HttpRequestHeader<'a> {
             None => return Err(HttpServerError::MalformedRequest),
         };
 
-        let path = if let Some(path) = first_line_words.next() {
-            Self::clean_path(path)
+        let (path, query) = if let Some(path) = first_line_words.next() {
+            Self::split_query(path)
         } else {
             return Err(HttpServerError::MalformedRequest);
         };
@@ -369,6 +370,7 @@ impl<'a> HttpRequestHeader<'a> {
         Ok(HttpRequestHeader {
             _typ: request_type,
             path,
+            query,
             _origin: origin,
             _user_agent: user_agent,
             sec_websocket_key,
@@ -377,14 +379,20 @@ impl<'a> HttpRequestHeader<'a> {
             content_typ,
         })
     }
-    fn clean_path(path: &str) -> &str {
-        let end = path
-            .as_bytes()
-            .iter()
-            .position(|&b| b == b'?' || b == b'#')
-            .unwrap_or(path.len());
-
-        &path[..end]
+    fn split_query(path: &str) -> (&str, Option<&str>) {
+        if let Some(pos) = path.as_bytes().iter().position(|&b| b == b'?') {
+            let query = &path[pos + 1..];
+            let path = &path[..pos];
+            let query = query.split_once('#').map_or(query, |(q, _)| q);
+            (path, Some(query))
+        } else {
+            let end = path
+                .as_bytes()
+                .iter()
+                .position(|&b| b == b'#')
+                .unwrap_or(path.len());
+            (&path[..end], None)
+        }
     }
 }
 

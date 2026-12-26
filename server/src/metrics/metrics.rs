@@ -1,11 +1,12 @@
 use std::cell::Ref;
 use std::time::Instant;
 
+use crate::runtime::json::serializer::JsonWriter;
 use crate::runtime::metrics::primitives::HISTOGRAM_BUCKETS;
 use crate::runtime::metrics::types::DatabaseMetrics;
 use crate::runtime::metrics::{
     primitives::{Counter, Gauge, Histogram, OperationMetrics},
-    types::{ConnectionMetrics, HttpMetrics, RateLimiterMetrics},
+    types::{ConnectionMetrics, HttpMetrics, RateLimiterMetrics, RenderingMetrics},
 };
 use std::fmt::Write;
 
@@ -16,6 +17,7 @@ pub struct Metrics {
     pub http: HttpMetrics,
     pub connections: ConnectionMetrics,
     pub rate_limiter: RateLimiterMetrics,
+    pub rendering: RenderingMetrics,
 }
 
 impl Metrics {
@@ -27,6 +29,9 @@ impl Metrics {
             http: HttpMetrics {
                 requests_total: Counter::new(),
                 request_duration: Histogram::new(),
+                api_duration: Histogram::new(),
+                static_asset_duration: Histogram::new(),
+                template_page_duration: Histogram::new(),
                 responses_2xx_total: Counter::new(),
                 responses_3xx_total: Counter::new(),
                 responses_4xx_total: Counter::new(),
@@ -55,6 +60,7 @@ impl Metrics {
                 timeout_errors_total: Counter::new(),
                 connection_duration: Histogram::new(),
                 reqeue_count: Counter::new(),
+                requeues_per_connection: Histogram::new(),
             },
 
             rate_limiter: RateLimiterMetrics {
@@ -65,10 +71,11 @@ impl Metrics {
                 gc: OperationMetrics::new(),
                 gc_buckets_removed_total: Counter::new(),
             },
+            rendering: RenderingMetrics::new(),
         }
     }
 
-    fn uptime_seconds(&self) -> u64 {
+    pub fn uptime_seconds(&self) -> u64 {
         self.started_at.elapsed().as_secs()
     }
 
@@ -188,7 +195,7 @@ impl Metrics {
             }};
         }
 
-        let uptime_counter = Counter::new_at(self.uptime_seconds());
+        let uptime_counter = Gauge::new_at(self.uptime_seconds() as i64);
         gauge_unit!(
             "webber_uptime_seconds",
             uptime_counter,
@@ -207,6 +214,25 @@ impl Metrics {
             self.http.request_duration,
             "seconds",
             "HTTP request duration"
+        );
+
+        hist!(
+            "webber_http_request_duration_api_seconds",
+            self.http.api_duration,
+            "seconds",
+            "API request duration"
+        );
+        hist!(
+            "webber_http_request_duration_static_seconds",
+            self.http.static_asset_duration,
+            "seconds",
+            "Static asset request duration"
+        );
+        hist!(
+            "webber_http_request_duration_template_seconds",
+            self.http.template_page_duration,
+            "seconds",
+            "Template page request duration"
         );
 
         counter!(
@@ -297,6 +323,12 @@ impl Metrics {
             "seconds",
             "TCP connection lifetime"
         );
+        hist!(
+            "webber_connection_requeues_per_connection",
+            self.connections.requeues_per_connection,
+            "count",
+            "Requeues per connection"
+        );
 
         counter!(
             "webber_rate_limiter_checks",
@@ -368,7 +400,40 @@ impl Metrics {
             "Database file size"
         );
 
+        counter!(
+            "webber_template_cache_hits",
+            self.rendering.template_cache_hits,
+            "Template cache hits"
+        );
+        counter!(
+            "webber_template_cache_misses",
+            self.rendering.template_cache_misses,
+            "Template cache misses"
+        );
+
+        hist!(
+            "webber_template_render_duration_seconds",
+            self.rendering.render_duration,
+            "seconds",
+            "Template render duration"
+        );
         writeln!(out, "# EOF").unwrap();
         out
+    }
+
+    pub fn to_json_string(&self, db: Ref<'_, DatabaseMetrics>) -> String {
+        let mut writer = JsonWriter::new();
+
+        let _ = writer.con_struct(|obj| {
+            obj.field("uptime_seconds", &self.uptime_seconds())?;
+            obj.field("http", &self.http)?;
+            obj.field("connections", &self.connections)?;
+            obj.field("database", &*db)?;
+            obj.field("template_cache", &self.rendering)?;
+            obj.field("rate_limiter", &self.rate_limiter)?;
+            Ok(())
+        });
+
+        writer.finish_string().to_string()
     }
 }

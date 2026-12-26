@@ -75,7 +75,17 @@ pub fn imported_handler_4(
     body: AssetData,
     ctx: ApiContext,
 ) -> Result<AssetData, HttpServerError> {
-    let metrics_string = ctx.metrics.to_openmetrics_string(ctx.db.get_metrics());
+    let want_json = header.query.is_some_and(|q| q == "format=json");
 
-    Ok(AssetData::Text(Cow::Owned(metrics_string)))
+    let metrics_string = if want_json {
+        ctx.metrics.to_json_string(ctx.db.get_metrics())
+    } else {
+        ctx.metrics.to_openmetrics_string(ctx.db.get_metrics())
+    };
+
+    if want_json {
+        Ok(AssetData::Json(Cow::Owned(metrics_string)))
+    } else {
+        Ok(AssetData::Text(Cow::Owned(metrics_string)))
+    }
 }
