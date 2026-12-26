@@ -10,6 +10,7 @@ use crate::runtime::metrics::{
 };
 use std::fmt::Write;
 
+#[derive(Debug, Clone)]
 pub struct Metrics {
     pub started_at: Instant,
 

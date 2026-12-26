@@ -2,7 +2,7 @@ use crate::runtime::{
     metrics::primitives::{Counter, Gauge, Histogram, OperationMetrics},
     server::error::HttpResponseCode,
 };
-
+#[derive(Debug, Clone)]
 pub struct HttpMetrics {
     pub requests_total: Counter,
     pub request_duration: Histogram,
@@ -32,7 +32,7 @@ impl HttpMetrics {
         }
     }
 }
-
+#[derive(Debug, Clone)]
 pub struct ConnectionMetrics {
     pub accepted_total: Counter,
     pub active: Gauge,
@@ -48,6 +48,7 @@ pub struct ConnectionMetrics {
     pub requeues_per_connection: Histogram,
 }
 
+#[derive(Debug, Clone)]
 pub struct RenderingMetrics {
     pub render_duration: Histogram,
     pub template_cache_hits: Counter,
@@ -69,7 +70,7 @@ impl Default for RenderingMetrics {
         Self::new()
     }
 }
-
+#[derive(Debug, Clone)]
 pub struct RateLimiterMetrics {
     pub checks_total: Counter,
     pub rejections_total: Counter,
@@ -80,7 +81,7 @@ pub struct RateLimiterMetrics {
     pub gc_buckets_removed_total: Counter,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct DatabaseMetrics {
     pub queries_total: Counter,
     pub query_duration: OperationMetrics,

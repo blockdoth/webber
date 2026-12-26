@@ -31,7 +31,10 @@
 <div class="stats_description panel"> 
   Last database reset: {{stats.start_time}}
 </div>
-{{for page in stats.pages}}
+
+{{metrics}}
+
+<!--{{for page in stats.pages}}
 
 <div class="stat_entry panel">
   <a class="url" href="{{page.path}}">{{page.path}}</a>
@@ -44,6 +47,6 @@
 
 </div>
 
-{{endFor}}
+{{endFor}}-->
 
 {{endBlock}}

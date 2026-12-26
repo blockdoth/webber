@@ -10,6 +10,11 @@ use crate::runtime::db::db::{PageMetric, Stats};
 use crate::runtime::jpeg::exif::ExifMetadata;
 use crate::runtime::markdown::parser::{MarkdownFile, MarkdownPost, ParsedMarkdown};
 use crate::runtime::markdown::syntax::SyntaxHighlightLang;
+use crate::runtime::metrics::metrics::Metrics;
+use crate::runtime::metrics::primitives::{HISTOGRAM_BUCKETS, Histogram, OperationMetrics};
+use crate::runtime::metrics::types::{
+    ConnectionMetrics, DatabaseMetrics, HttpMetrics, RateLimiterMetrics, RenderingMetrics,
+};
 use crate::runtime::misc::date::Date;
 use crate::runtime::templating::error::{TemplateError, TemplateErrorMsg};
 use crate::runtime::templating::lexer::TemplatePosData;
@@ -158,6 +163,12 @@ impl ToTemplateValue for Duration {
 impl ToTemplateValue for i64 {
     fn to_template_value(self) -> TemplateValue {
         TemplateValue::Number(self)
+    }
+}
+
+impl ToTemplateValue for u64 {
+    fn to_template_value(self) -> TemplateValue {
+        TemplateValue::Number(self as i64)
     }
 }
 
@@ -369,5 +380,138 @@ impl ToTemplateValue for TomlishValue {
             | TomlishValue::ContentPath(path, _)
             | TomlishValue::Route(path) => path.to_template_value(),
         }
+    }
+}
+
+impl ToTemplateValue for Histogram {
+    fn to_template_value(self) -> TemplateValue {
+        let mut buckets: Vec<TemplateValue> = Vec::with_capacity(13);
+        for (i, &bound_ns) in HISTOGRAM_BUCKETS.iter().enumerate() {
+            buckets.push(
+                hash_map! {
+                    "le".to_string() => bound_ns.to_template_value(),
+                    "count".to_string() => self.bucket(i).to_template_value(),
+                }
+                .to_template_value(),
+            );
+        }
+        buckets.push(
+            hash_map! {
+                "le".to_string() => "+Inf".to_template_value(),
+                "count".to_string() => self.bucket(12).to_template_value(),
+            }
+            .to_template_value(),
+        );
+        hash_map! {
+            "count".to_string() => self.count().to_template_value(),
+            "sum_ns".to_string() => self.sum_ns().to_template_value(),
+            "buckets".to_string() => buckets.to_template_value(),
+        }
+        .to_template_value()
+    }
+}
+
+impl ToTemplateValue for OperationMetrics {
+    fn to_template_value(self) -> TemplateValue {
+        hash_map! {
+            "total".to_string() => self.total.into_inner().get().to_template_value(),
+            "errors".to_string() => self.errors.into_inner().get().to_template_value(),
+            "last_success_timestamp".to_string() => {
+                self.last_success_timestamp.into_inner().get().to_template_value()
+            }
+        }
+        .to_template_value()
+    }
+}
+
+impl ToTemplateValue for HttpMetrics {
+    fn to_template_value(self) -> TemplateValue {
+        hash_map! {
+            "requests_total".to_string() => self.requests_total.get().to_template_value(),
+            "request_duration".to_string() => self.request_duration.to_template_value(),
+            "api_duration".to_string() => self.api_duration.to_template_value(),
+            "static_asset_duration".to_string() => self.static_asset_duration.to_template_value(),
+            "template_page_duration".to_string() => self.template_page_duration.to_template_value(),
+            "responses_2xx".to_string() => self.responses_2xx_total.get().to_template_value(),
+            "responses_3xx".to_string() => self.responses_3xx_total.get().to_template_value(),
+            "responses_4xx".to_string() => self.responses_4xx_total.get().to_template_value(),
+            "responses_5xx".to_string() => self.responses_5xx_total.get().to_template_value(),
+            "request_body_bytes".to_string() => self.request_body_bytes_total.get().to_template_value(),
+            "response_body_bytes".to_string() => self.response_body_bytes_total.get().to_template_value(),
+        }
+        .to_template_value()
+    }
+}
+
+impl ToTemplateValue for ConnectionMetrics {
+    fn to_template_value(self) -> TemplateValue {
+        hash_map! {
+            "accepted_total".to_string() => self.accepted_total.get().to_template_value(),
+            "active".to_string() => self.active.get().to_template_value(),
+            "closed_total".to_string() => self.closed_total.get().to_template_value(),
+            "accept_errors_total".to_string() => self.accept_errors_total.get().to_template_value(),
+            "read_errors_total".to_string() => self.read_errors_total.get().to_template_value(),
+            "write_errors_total".to_string() => self.write_errors_total.get().to_template_value(),
+            "timeout_errors_total".to_string() => self.timeout_errors_total.get().to_template_value(),
+            "connection_duration".to_string() => self.connection_duration.to_template_value(),
+            "reqeue_count".to_string() => self.reqeue_count.get().to_template_value(),
+            "requeues_per_connection".to_string() => self.requeues_per_connection.to_template_value(),
+        }
+        .to_template_value()
+    }
+}
+
+impl ToTemplateValue for DatabaseMetrics {
+    fn to_template_value(self) -> TemplateValue {
+        hash_map! {
+            "queries_total".to_string() => self.queries_total.get().to_template_value(),
+            "query_duration".to_string() => self.query_duration.to_template_value(),
+            "errors_total".to_string() => self.errors_total.get().to_template_value(),
+            "sync".to_string() => self.sync.to_template_value(),
+            "sync_bytes_total".to_string() => self.sync_bytes_total.get().to_template_value(),
+            "sync_pending_changes".to_string() => self.sync_pending_changes.get().to_template_value(),
+            "db_size_bytes".to_string() => self.db_size_bytes.get().to_template_value(),
+        }
+        .to_template_value()
+    }
+}
+
+impl ToTemplateValue for RateLimiterMetrics {
+    fn to_template_value(self) -> TemplateValue {
+        hash_map! {
+            "checks_total".to_string() => self.checks_total.get().to_template_value(),
+            "rejections_total".to_string() => self.rejections_total.get().to_template_value(),
+            "ip_buckets".to_string() => self.ip_buckets.get().to_template_value(),
+            "path_buckets".to_string() => self.path_buckets.get().to_template_value(),
+            "gc".to_string() => self.gc.to_template_value(),
+            "gc_buckets_removed_total".to_string() => self.gc_buckets_removed_total.get().to_template_value(),
+        }
+        .to_template_value()
+    }
+}
+
+impl ToTemplateValue for RenderingMetrics {
+    fn to_template_value(self) -> TemplateValue {
+        hash_map! {
+            "render_duration".to_string() => self.render_duration.to_template_value(),
+            "template_cache_hits".to_string() => self.template_cache_hits.get().to_template_value(),
+            "template_cache_misses".to_string() => self.template_cache_misses.get().to_template_value(),
+        }
+        .to_template_value()
+    }
+}
+
+impl ToTemplateValue for Metrics {
+    fn to_template_value(self) -> TemplateValue {
+        let uptime = self.uptime_seconds();
+        hash_map! {
+            "uptime".to_string() => uptime.to_template_value(),
+            "http".to_string() => self.http.to_template_value(),
+            "connections".to_string() => self.connections.to_template_value(),
+            "db".to_string() => self.db.to_template_value(),
+            "rate_limiter".to_string() => self.rate_limiter.to_template_value(),
+            "rendering".to_string() => self.rendering.to_template_value(),
+        }
+        .to_template_value()
     }
 }

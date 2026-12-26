@@ -338,7 +338,10 @@ impl<'a> HttpServer<'a> {
                             .load_stats()
                             .expect("TOPO improve error handeling to make this work")
                             .to_template_value();
+
+                        let metrics = metrics.clone().to_template_value();
                         let local_context = LocalContext::new(&state.context, "stats", &stats);
+                        let local_context = LocalContext::new(&local_context, "metrics", &metrics);
 
                         let page = Template::render_template(
                             template,

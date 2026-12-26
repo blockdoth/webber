@@ -3,7 +3,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Counter(u64);
 
 impl Counter {
@@ -30,7 +30,7 @@ impl Default for Counter {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Gauge(i64);
 
 impl Gauge {
@@ -80,7 +80,7 @@ pub const HISTOGRAM_BUCKETS: [u64; 12] = [
     5_000_000_000, // 5s
 ];
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Histogram {
     buckets: [u64; 13],
     count: u64,
@@ -127,7 +127,7 @@ impl Default for Histogram {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct OperationMetrics {
     pub total: RefCell<Counter>,
     pub duration: RefCell<Histogram>,
