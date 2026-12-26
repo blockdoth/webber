@@ -132,7 +132,7 @@ impl Template {
                             let mut sorted: Vec<(&String, &TemplateValue)> = iter.iter().collect();
                             sorted.sort_unstable_by_key(|(key, _)| *key);
                             for (key, bind) in sorted.into_iter() {
-                                let key = key.clone().to_template_value(); //todo remove clone
+                                let key = key.to_template_value();
                                 let child_context = LocalContext::new(context, key_bind, &key);
                                 let child_context =
                                     LocalContext::new(&child_context, iter_bind, bind);
@@ -145,7 +145,7 @@ impl Template {
                             let mut sorted: Vec<(&String, &TemplateValue)> = iter.iter().collect();
                             sorted.sort_unstable_by_key(|(key, _)| *key);
                             for (key, bind) in sorted.into_iter() {
-                                let key = key.clone().to_template_value(); //todo remove clone
+                                let key = key.to_template_value();
                                 let object = TemplateValue::Object(hash_map! {
                                     "key".to_string() => key,
                                     "value".to_string() => bind.clone(), // Todo remove clone
@@ -228,7 +228,7 @@ impl Template {
         render_buffer: &'b mut String,
         url: &str,
     ) -> Result<&'b str, TemplateError> {
-        let url = &url.to_string().to_template_value();
+        let url = &url.to_template_value();
         let context = LocalContext::new(context, "current_page_url", url);
 
         match template {

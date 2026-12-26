@@ -36,7 +36,7 @@ impl<'a> HttpServer<'a> {
         Self::set_backlog(&self.listener, 4096)?;
         Self::increase_max_fds()?;
 
-        let  mut read_buffer = [0u8; READ_BUFFER_SIZE];
+        let mut read_buffer = [0u8; READ_BUFFER_SIZE];
 
         let mut last_request = Instant::now();
         let mut average_time_between_requests = Duration::from_secs(1);
@@ -149,7 +149,6 @@ impl<'a> HttpServer<'a> {
                 return Ok(());
             }
         };
-
         let result = self.route_request(&header, body, stream);
 
         if let Err(err) = result {
@@ -232,9 +231,11 @@ impl<'a> HttpServer<'a> {
             };
         }
 
-        let asset_path = format!("{}{}", self.router.asset_path, path);
-
-        if let Some(asset) = self.state.content.assets.get_ref(&asset_path)
+        if let Some(asset) = self
+            .state
+            .content
+            .assets
+            .get_ref_split(&self.router.asset_path, &path)
             && !asset.internal
         {
             return Self::send_response(
@@ -245,6 +246,7 @@ impl<'a> HttpServer<'a> {
                 &mut self.metrics,
             );
         }
+
         let err = {
             let render_buffer = &mut self.render_buffer;
             match Self::serve_page(
@@ -267,6 +269,7 @@ impl<'a> HttpServer<'a> {
                 Err(err) => err,
             }
         };
+
         self.build_error_response(err, stream)
     }
 

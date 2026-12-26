@@ -11,7 +11,7 @@ use crate::runtime::{
             UnaryOperator,
         },
         render::Template,
-        values::{TemplateValue, TemplateValueKind},
+        values::{TemplateValue, TemplateValueKind, ToTemplateValue},
     },
 };
 
@@ -168,9 +168,9 @@ impl Template {
                 }
             }
 
-            TemplateExpr::Number(number) => Ok(Cow::Owned(TemplateValue::Number(*number))),
-            TemplateExpr::Bool(bool) => Ok(Cow::Owned(TemplateValue::Bool(*bool))),
-            Literal(text) => Ok(Cow::Owned(TemplateValue::Text(text.to_string()))),
+            Number(number) => Ok(Cow::Owned(TemplateValue::Number(*number))),
+            Bool(bool) => Ok(Cow::Owned(TemplateValue::Bool(*bool))),
+            Literal(text) => Ok(Cow::Owned(text.as_str().to_template_value())),
             Function { name, args } => Self::eval_buildin_function(name, args, context, blocks),
         }
     }
@@ -223,7 +223,7 @@ impl Template {
 
                 match date_fn {
                     BuildInFunction::DateString => {
-                        Ok(Cow::Owned(TemplateValue::Text(date.format(&date_format))))
+                        Ok(Cow::Owned(date.format(&date_format).to_template_value()))
                     }
                     BuildInFunction::DateNumber => {
                         if let Some(date_num) = date.get_numeric(&date_format) {
@@ -270,11 +270,11 @@ impl Template {
                         todo!()
                     };
 
-                    let Some(attr_a) = obj_a.get(attr) else {
+                    let Some(attr_a) = obj_a.get(attr.as_ref()) else {
                         todo!()
                     };
 
-                    let Some(attr_b) = obj_b.get(attr) else {
+                    let Some(attr_b) = obj_b.get(attr.as_ref()) else {
                         todo!()
                     };
 

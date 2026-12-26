@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use crate::runtime::assets::asset::AssetData;
 use crate::runtime::assets::parsers::image::GalleryImage;
@@ -20,7 +21,7 @@ use std::time::{Duration, SystemTime};
 
 #[derive(Clone, Debug)]
 pub enum TemplateValue {
-    Text(String),
+    Text(Rc<str>),
     Number(i64),
     Date(Date),
     Bool(bool),
@@ -93,7 +94,19 @@ impl ToTemplateValue for TemplateValue {
 
 impl ToTemplateValue for String {
     fn to_template_value(self) -> TemplateValue {
-        TemplateValue::Text(self)
+        TemplateValue::Text(Rc::from(self))
+    }
+}
+
+impl ToTemplateValue for &String {
+    fn to_template_value(self) -> TemplateValue {
+        TemplateValue::Text(Rc::from(self.as_str()))
+    }
+}
+
+impl ToTemplateValue for &str {
+    fn to_template_value(self) -> TemplateValue {
+        TemplateValue::Text(Rc::from(self))
     }
 }
 
@@ -105,7 +118,10 @@ impl ToTemplateValue for bool {
 
 impl ToTemplateValue for SystemTime {
     fn to_template_value(self) -> TemplateValue {
-        TemplateValue::Text(format!("{:?}", self.duration_since(SystemTime::UNIX_EPOCH)))
+        TemplateValue::Text(Rc::from(format!(
+            "{:?}",
+            self.duration_since(SystemTime::UNIX_EPOCH)
+        )))
     }
 }
 
@@ -334,9 +350,9 @@ impl ToTemplateValue for ExifMetadata {
 impl ToTemplateValue for TomlishValue {
     fn to_template_value(self) -> TemplateValue {
         match self {
-            TomlishValue::Number(n) => TemplateValue::Number(n),
-            TomlishValue::String(s) => TemplateValue::Text(s),
-            TomlishValue::Boolean(b) => TemplateValue::Bool(b),
+            TomlishValue::Number(n) => n.to_template_value(),
+            TomlishValue::String(s) => s.to_template_value(),
+            TomlishValue::Boolean(b) => b.to_template_value(),
             TomlishValue::Array(values) => TemplateValue::List(
                 values
                     .into_iter()
@@ -351,7 +367,7 @@ impl ToTemplateValue for TomlishValue {
             ),
             TomlishValue::Path(path, _)
             | TomlishValue::ContentPath(path, _)
-            | TomlishValue::Route(path) => TemplateValue::Text(path),
+            | TomlishValue::Route(path) => path.to_template_value(),
         }
     }
 }

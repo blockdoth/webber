@@ -204,8 +204,8 @@ impl Router {
         );
 
         let obj = TemplateValue::Object(hash_map! {
-          "url".to_string() => TemplateValue::Text("/rss".to_string()),
-          "name".to_string() => TemplateValue::Text("rss".to_string()),
+          "url".to_string() => "/rss".to_template_value(),
+          "name".to_string() => "rss".to_template_value(),
         });
 
         Self::add_to_static_pages(&mut state.context, obj);

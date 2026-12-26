@@ -70,7 +70,7 @@ impl AllocationInfo {
         self.bytes_current -= bytes;
     }
 
-    fn diff(&self, previous: Self) -> AllocationInfo {
+    pub fn diff(&self, previous: Self) -> AllocationInfo {
         AllocationInfo {
             count_total: self.count_total - previous.count_total,
             count_current: 0,

@@ -1,5 +1,10 @@
 use core::fmt;
-use std::{borrow::Borrow, collections::HashMap, ops::Deref, rc::Rc};
+use std::{
+    borrow::Borrow,
+    collections::{HashMap, HashSet},
+    ops::Deref,
+    rc::Rc,
+};
 
 const READ_BUFFER_SIZE: usize = 8192;
 
@@ -25,7 +30,7 @@ impl Default for Cache {
 
 #[derive(Debug)]
 pub struct StringCache {
-    strings: Vec<Rc<str>>,
+    strings: HashSet<Rc<str>>,
 }
 
 #[derive(Debug, Hash, PartialEq, Eq, PartialOrd, Ord, Clone)]
@@ -33,29 +38,24 @@ pub struct InternedString(pub Rc<str>);
 
 impl StringCache {
     pub fn new() -> Self {
-        StringCache { strings: vec![] }
+        StringCache {
+            strings: HashSet::new(),
+        }
     }
 
     pub fn intern(&mut self, value: &str) -> InternedString {
-        for string in &self.strings {
-            if string.as_ref() == value {
-                return InternedString(string.clone());
-            }
+        if let Some(s) = self.strings.get(value) {
+            return InternedString(Rc::clone(s));
         }
-
-        let string = Rc::<str>::from(value);
-        self.strings.push(string.clone());
-
+        let string = Rc::from(value);
+        self.strings.insert(Rc::clone(&string));
         InternedString(string)
     }
 
     pub fn get(&self, value: &str) -> Option<InternedString> {
-        for string in &self.strings {
-            if string.as_ref() == value {
-                return Some(InternedString(string.clone()));
-            }
-        }
-        None
+        self.strings
+            .get(value)
+            .map(|s| InternedString(Rc::clone(s)))
     }
 }
 

@@ -1,6 +1,6 @@
 use std::{collections::HashMap, hash_map};
 
-use crate::runtime::templating::values::TemplateValue;
+use crate::runtime::templating::values::{TemplateValue, ToTemplateValue};
 
 #[derive(Debug, Clone)]
 enum Grammar {
@@ -186,17 +186,17 @@ impl TemplateValue {
                 // println!("Grammar {grammar:#?}");
                 match parse_with_grammar(&grammar, content) {
                     Ok((Some(template_value), "")) => template_value,
-                    Ok((_gram, _remaining)) => TemplateValue::Text(base.to_string()),
+                    Ok((_gram, _remaining)) => base.to_template_value(),
                     Err(err) => {
                         println!("Err {err}");
-                        TemplateValue::Text(base.to_string())
+                        base.to_template_value()
                     }
                 }
             }
             Err(err) => {
                 println!("Err {err}");
 
-                TemplateValue::Text(base.to_string())
+                base.to_template_value()
             }
         }
     }
@@ -243,7 +243,7 @@ fn parse_with_grammar<'a>(
         Grammar::Literal(literal) => {
             // let content = content.trim_ascii_start();
             match content.strip_prefix(literal.as_str()) {
-                Some(remaining) => Ok((Some(TemplateValue::Text(literal.clone())), remaining)),
+                Some(remaining) => Ok((Some(literal.to_template_value()), remaining)),
                 None => Err(format!(
                     "Expected {literal:?} at the start of {:?}",
                     content.get(..literal.len()).unwrap_or(content)
@@ -258,7 +258,7 @@ fn parse_with_grammar<'a>(
             Err(_) => Ok((None, content)),
         },
 
-        Grammar::Any => Ok((Some(TemplateValue::Text(content.to_string())), "")),
+        Grammar::Any => Ok((Some(content.to_template_value()), "")),
     }
 }
 
@@ -273,7 +273,7 @@ fn parse_expression_with_following<'a>(
 
             Ok((
                 Some(TemplateValue::Object(hash_map! {
-                    name.to_string() => TemplateValue::Text(captured.trim().to_string())
+                    name.to_string() => captured.trim().to_template_value()
                 })),
                 remaining,
             ))
@@ -282,7 +282,7 @@ fn parse_expression_with_following<'a>(
         Grammar::Repetitions(expression) => match expression.as_ref() {
             Grammar::Sequence(expressions) => {
                 let (items, remaining) = parse_repeated_sequence(expressions, content)?;
-                Ok((Some(TemplateValue::List(items)), remaining))
+                Ok((Some(items.to_template_value()), remaining))
             }
             _ => {
                 let (value, remaining) = parse_with_grammar(expression, content)?;
@@ -293,7 +293,7 @@ fn parse_expression_with_following<'a>(
         Grammar::Sequence(expressions) => {
             let (values, remaining) = parse_sequence(expressions, content)?;
 
-            Ok((Some(TemplateValue::List(values)), remaining))
+            Ok((Some(values.to_template_value()), remaining))
         }
 
         Grammar::Literal(_) => {
@@ -304,9 +304,9 @@ fn parse_expression_with_following<'a>(
             if let Some(mid) = content.trim_ascii_start().find('\n') {
                 let (line, rest) = content.trim_ascii_start().split_at(mid);
                 // println!("{line:?} {rest:?}");
-                Ok((Some(TemplateValue::Text(line.to_string())), rest))
+                Ok((Some(line.to_template_value()), rest))
             } else {
-                Ok((Some(TemplateValue::Text(content.to_string())), ""))
+                Ok((Some(content.to_template_value()), ""))
             }
         }
         Grammar::Optional(_) => {
@@ -329,7 +329,7 @@ fn parse_expression_with_following<'a>(
                         })
                         .unwrap_or_default();
 
-                    Ok((Some(TemplateValue::Object(merged)), remaining))
+                    Ok((Some(merged.to_template_value()), remaining))
                 }
                 _ => Ok((value, remaining)),
             }
@@ -355,7 +355,7 @@ fn parse_repeated_sequence<'a>(
 
         match parse_sequence(expressions, remaining) {
             Ok((values, rest)) if rest.len() < previous_len => {
-                items.push(TemplateValue::List(values));
+                items.push(values.to_template_value());
                 remaining = rest;
             }
             Ok(_) => {
@@ -397,7 +397,7 @@ fn parse_sequence<'a>(
     }
 
     if !object.is_empty() {
-        values.push(TemplateValue::Object(object));
+        values.push(object.to_template_value());
     }
     // println!("-> {values:?}");
 

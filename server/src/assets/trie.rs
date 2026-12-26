@@ -54,7 +54,22 @@ impl<T> Trie<T> {
 
         current_node.asset.as_mut()
     }
+    pub fn get_ref_split(&self, base: &str, path: &str) -> Option<&T> {
+        let mut current_node = &self.root;
 
+        for path_component in base
+            .split('/')
+            .chain(path.split('/'))
+            .filter(|part| !part.is_empty())
+        {
+            {
+                let node = current_node.children.get(path_component)?;
+                current_node = node
+            }
+        }
+
+        current_node.asset.as_ref()
+    }
     pub fn get_ref(&self, path: &str) -> Option<&T> {
         let mut current_node = &self.root;
 

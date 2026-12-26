@@ -127,7 +127,7 @@ impl TomlishValue {
     pub fn resolve(self, content: &Content, asset_path: &str) -> TemplateValue {
         match self {
             TomlishValue::Number(n) => TemplateValue::Number(n),
-            TomlishValue::String(s) => TemplateValue::Text(s),
+            TomlishValue::String(s) => TemplateValue::Text(s.into()),
             TomlishValue::Boolean(b) => TemplateValue::Bool(b),
             TomlishValue::Array(values) => TemplateValue::List(
                 values
@@ -142,7 +142,9 @@ impl TomlishValue {
                     .collect(),
             ),
 
-            TomlishValue::Path(path, _) | TomlishValue::Route(path) => TemplateValue::Text(path),
+            TomlishValue::Path(path, _) | TomlishValue::Route(path) => {
+                TemplateValue::Text(path.into())
+            }
             TomlishValue::ContentPath(path, true) => {
                 // is dir
 
