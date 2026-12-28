@@ -12,7 +12,7 @@ export const options = {
             executor: 'ramping-vus',
             startVUs: 10000,
             stages: [
-                { duration: '30s', target: 40000 },
+                { duration: '30s', target: 20000 },
             ],
             gracefulRampDown: '10s',
             gracefulStop: '15s',
@@ -29,7 +29,7 @@ const routes = [
     { path: '/home', weight: 35 },
     { path: '/posts', weight: 30 },
     { path: '/quotes', weight: 15 },
-    // { path: '/gallery', weight: 10 },
+    { path: '/gallery', weight: 10 },
     { path: '/about', weight: 7 },
     { path: '/stats', weight: 3 },
 ];

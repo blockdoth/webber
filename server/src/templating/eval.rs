@@ -92,6 +92,7 @@ impl Template {
             Index {
                 parent,
                 var: idx_var,
+                optional,
             } => {
                 let value = Self::eval(parent, context, blocks)?;
                 let index = Self::eval(idx_var, context, blocks)?;
@@ -106,6 +107,9 @@ impl Template {
                         if *idx >= 0 && (*idx as usize) < list.len() =>
                     {
                         Ok(Cow::Owned(list[*idx as usize].clone()))
+                    }
+                    (_, TemplateValue::Number(_)) if *optional => {
+                        Ok(Cow::Owned(TemplateValue::Null))
                     }
                     (Cow::Borrowed(TemplateValue::List(list)), TemplateValue::Number(idx)) => {
                         Err(TemplateError::new(

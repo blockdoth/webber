@@ -2,43 +2,96 @@
 
 {{block css}}
 <style>
-  .stat_entry {
-    color: var(--white);
-    display: flex; 
-    overflow-wrap: anywhere;
-    font-size: 1.5rem;
-  }  
-
-  .url {
-    font-style: italic;
-    color: var(--gray);
-    
-  }  
-
-  .stats {
-    margin-left: auto;
-    padding-right: 10px;
+  .chart {
+     background-color: #574f49;
+  }
+  .chart circle {
+      transition: opacity 0.1s ease;
   }
   
-  .stats_description {
-    margin-top: 10px;
+
+
+  .chart-line,
+  .chart-pie {
+      opacity: 1;
+      transition: opacity 0.15s ease;
+  }
+  
+  .chart:hover .chart-line,
+  .chart:hover .chart-pie {
+      opacity: 0.4;
+  }
+  
+  .chart .chart-line:hover,
+  .chart .chart-pie:hover {
+      opacity: 1;
   }
 
+  #tooltip {
+      position: fixed;
+      display: none;
+      z-index: 1000;
+      background: #282828;
+      color: white;
+      padding: 8px 12px;
+      border-radius: 4px;
+      pointer-events: none;
+      font-size: 12px;
+      white-space: nowrap;
+      box-shadow: 0 2px 8px #0005;
+  }
+  
 </style>
 {{endBlock}}
 
+{{block js}}
+<script src="/js/chartger.js"></script>
+{{endBlock}}
+
+{{block onLoaded}}
+  <script>
+
+    (async () => {
+        const metrics = await getMetrics();
+        const tooltip = document.getElementById("tooltip");
+
+        if (!metrics) return;
+
+
+        const api_hits = metrics.http.request_duration_api_seconds.count;
+        const asset_hits = metrics.http.request_duration_assets_seconds.count;
+        const page_hits = metrics.http.request_duration_page_seconds.count;
+        pieChart([api_hits, asset_hits, page_hits], "pie-chart");
+        barChart([1, 2, 3, 4], ["1", "2", "3", "4"], "bar-chart");
+        
+        console.log(metrics);
+        histogramChart(metrics.http.request_duration_seconds, "hist-chart", 1000);
+        lineChart([
+            { label: "Requests", values: [10, 25, 15, 40, 30] },
+            { label: "Errors", values: [2, 5, 3, 10, 8] },
+            { label: "Connections", values: [20, 15, 30, 25, 40] }
+        ], ["Mon", "Tue", "Wed", "Thu", "Fri"], "line-chart");
+    })();
+  </script>
+{{endBlock}}
+
+
 {{block body}}
-<div class="stats_description panel"> 
+<div class="stats_description panel">
   Last database reset: {{stats.start_time}}
 </div>
 
-{{metrics}}
-
+    <svg id="pie-chart" class="chart" viewBox="0 0 200 200" width="300"></svg>
+    <svg id="bar-chart" class="chart" viewBox="0 0 400 250" width="300"></svg>
+    <svg id="hist-chart" class="chart" viewBox="0 0 400 250" width="600"></svg>
+    <svg id="line-chart" class="chart" viewBox="0 0 400 250" width="600"></svg>
+    
+    <div id="tooltip"></div>
 <!--{{for page in stats.pages}}
 
 <div class="stat_entry panel">
   <a class="url" href="{{page.path}}">{{page.path}}</a>
-  
+
   <div class="stats">
     <p>Total hits:&nbsp{{page.count}}</p>
     <p>Avg time:&nbsp&nbsp&nbsp{{page.avg}}</p>

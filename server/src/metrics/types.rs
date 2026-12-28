@@ -8,8 +8,8 @@ pub struct HttpMetrics {
     pub request_duration: Histogram,
 
     pub api_duration: Histogram,
-    pub static_asset_duration: Histogram,
-    pub template_page_duration: Histogram,
+    pub asset_duration: Histogram,
+    pub page_duration: Histogram,
 
     pub responses_2xx_total: Counter,
     pub responses_3xx_total: Counter,

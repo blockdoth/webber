@@ -185,14 +185,8 @@ impl Serialize for HttpMetrics {
             obj.field("requests_total", &self.requests_total)?;
             obj.field("request_duration_seconds", &self.request_duration)?;
             obj.field("request_duration_api_seconds", &self.api_duration)?;
-            obj.field(
-                "request_duration_static_seconds",
-                &self.static_asset_duration,
-            )?;
-            obj.field(
-                "request_duration_template_seconds",
-                &self.template_page_duration,
-            )?;
+            obj.field("request_duration_assets_seconds", &self.asset_duration)?;
+            obj.field("request_duration_page_seconds", &self.page_duration)?;
             obj.nested("responses", |obj| {
                 obj.field("2xx", &self.responses_2xx_total)?;
                 obj.field("3xx", &self.responses_3xx_total)?;

@@ -81,6 +81,7 @@ pub enum TemplateExpr {
     Index {
         parent: Box<TemplateNode>,
         var: Box<TemplateNode>,
+        optional: bool,
     },
     Range {
         parent: Box<TemplateNode>,
@@ -686,7 +687,6 @@ impl TemplateParser<'_> {
             Some(TemplateTokenTyp::BracketClose) => self.parse_index(parent, start),
             _ => {
                 let token = self.stream.peek().unwrap();
-
                 Err(self.error(
                     TemplateErrorMsg::DidNotExpectToken(token.typ()),
                     self.span_to_position(token.span().clone()),
@@ -702,12 +702,20 @@ impl TemplateParser<'_> {
     ) -> Result<TemplateNode, TemplateError> {
         let end = self.consume(TemplateTokenTyp::BracketClose)?;
 
-        let pos = self.range_to_position(parent.pos.span.as_ref().unwrap().start, end.end);
+        let optional = self
+            .stream
+            .try_consume(TemplateTokenTyp::QuestionMark)
+            .is_some();
+
+        let end = if optional { end.end + 1 } else { end.end };
+
+        let pos = self.range_to_position(parent.pos.span.as_ref().unwrap().start, end);
 
         Ok(TemplateNode {
             typ: TemplateNodeTyp::Expr(TemplateExpr::Index {
                 parent: Box::new(parent),
                 var: Box::new(index),
+                optional,
             }),
             pos,
         })
@@ -760,30 +768,4 @@ impl TemplateParser<'_> {
             pos: self.position_from_span(span),
         })
     }
-
-    //     fn parse_date(&mut self) -> Result<TemplateNode, TemplateError> {
-    //         let start_tok = self.consume(TemplateTokenTyp::Date)?;
-    //         self.consume(Whitespace)?;
-    //
-    //         let node = Box::new(self.parse_expression()?);
-    //
-    //         self.consume(Whitespace)?;
-    //         let format_span = self.consume(Literal)?;
-    //         let format_str = format_span.to_str(self.input);
-    //
-    //         let Some(format) = DateFormat::parse(format_str) else {
-    //             return Err(self.error(
-    //                 TemplateErrorMsg::UnknownDateFormat(format_str.to_string()),
-    //                 self.range_to_position(format_span.start, format_span.end),
-    //             ));
-    //         };
-    //
-    //         Ok(TemplateNode {
-    //             typ: TemplateNodeTyp::Expr(TemplateExpr::Date {
-    //                 date_var: node,
-    //                 format,
-    //             }),
-    //             pos: self.range_to_position(start_tok.start - 1, format_span.end),
-    //         })
-    //     }
 }

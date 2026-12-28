@@ -31,8 +31,8 @@ impl Metrics {
                 requests_total: Counter::new(),
                 request_duration: Histogram::new(),
                 api_duration: Histogram::new(),
-                static_asset_duration: Histogram::new(),
-                template_page_duration: Histogram::new(),
+                asset_duration: Histogram::new(),
+                page_duration: Histogram::new(),
                 responses_2xx_total: Counter::new(),
                 responses_3xx_total: Counter::new(),
                 responses_4xx_total: Counter::new(),
@@ -224,16 +224,16 @@ impl Metrics {
             "API request duration"
         );
         hist!(
-            "webber_http_request_duration_static_seconds",
-            self.http.static_asset_duration,
+            "webber_http_request_duration_assets_seconds",
+            self.http.asset_duration,
             "seconds",
             "Static asset request duration"
         );
         hist!(
-            "webber_http_request_duration_template_seconds",
-            self.http.template_page_duration,
+            "webber_http_request_duration_page_seconds",
+            self.http.page_duration,
             "seconds",
-            "Template page request duration"
+            "page request duration"
         );
 
         counter!(

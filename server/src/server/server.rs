@@ -23,6 +23,15 @@ unsafe extern "C" {
     fn listen(fd: c_int, backlog: c_int) -> c_int;
 }
 
+#[derive(Debug)]
+pub enum ResponseType {
+    Asset,
+    Page,
+    Api,
+    Websocket,
+    Unknown,
+}
+
 pub struct HttpServer<'a> {
     pub response_buffer: Vec<u8>,
     pub render_buffer: String,

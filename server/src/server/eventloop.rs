@@ -13,8 +13,8 @@ use crate::runtime::misc::sighandlers::SHUTDOWN;
 use crate::runtime::server::cache::Cache;
 use crate::runtime::server::error::IoError;
 use crate::runtime::server::error::{HttpResponseCode, HttpServerError};
-use crate::runtime::server::server::Connection;
 use crate::runtime::server::server::HttpRequestHeader;
+use crate::runtime::server::server::{Connection, ResponseType};
 use crate::runtime::server::services::api::ApiContext;
 use crate::runtime::server::services::timer_queue::{
     Scheduler, compute_running_average_delay_bounded,
@@ -152,8 +152,8 @@ impl<'a> HttpServer<'a> {
         };
         let result = self.route_request(&header, body, stream);
 
-        if let Err(err) = result {
-            match err {
+        match result {
+            Err(err) => match err {
                 HttpServerError::StreamWriteFailed(ref io_err)
                     if matches!(
                         io_err.kind(),
@@ -168,27 +168,20 @@ impl<'a> HttpServer<'a> {
                     eprintln!("[{}] request failed: {err}", stream.peer_addr().unwrap());
                     return Ok(());
                 }
+            },
+            Ok(response_type) => {
+                let duration = start_timer.elapsed();
+                self.metrics.http.request_duration.observe(duration);
+                self.state.db.save_page_hit(header.path, duration)?;
+                match response_type {
+                    ResponseType::Asset => self.metrics.http.asset_duration.observe(duration),
+                    ResponseType::Page => self.metrics.http.page_duration.observe(duration),
+                    ResponseType::Api => self.metrics.http.api_duration.observe(duration),
+                    ResponseType::Websocket => {}
+                    ResponseType::Unknown => {}
+                }
             }
         }
-
-        let duration = start_timer.elapsed();
-        self.metrics.http.request_duration.observe(duration);
-
-        if header.path.starts_with("/api") {
-            self.metrics.http.api_duration.observe(duration);
-        } else if header.path.ends_with(".css")
-            || header.path.ends_with(".js")
-            || header.path.ends_with(".png")
-            || header.path.ends_with(".ico")
-            || header.path.ends_with(".svg")
-            || header.path.ends_with(".woff2")
-        {
-            self.metrics.http.static_asset_duration.observe(duration);
-        } else if header.path != "/api/metrics" {
-            self.metrics.http.template_page_duration.observe(duration);
-        }
-
-        self.state.db.save_page_hit(header.path, duration)?;
 
         Ok(())
     }
@@ -198,7 +191,7 @@ impl<'a> HttpServer<'a> {
         header: &HttpRequestHeader,
         body: AssetData,
         stream: &mut TcpStream,
-    ) -> Result<(), HttpServerError> {
+    ) -> Result<ResponseType, HttpServerError> {
         let path = self.cache.string_cache.intern(header.path);
 
         if let Ok(ip) = stream.peer_addr() {
@@ -214,7 +207,8 @@ impl<'a> HttpServer<'a> {
                     &mut self.response_buffer,
                     stream,
                     &mut self.metrics,
-                );
+                )
+                .and(Ok(ResponseType::Unknown));
             }
         } else {
             return Err(HttpServerError::UnexpectedDisconnect);
@@ -224,7 +218,7 @@ impl<'a> HttpServer<'a> {
         if header.path == "/ws" {
             self.upgrade_websocket(header, stream)?;
             self.active_streams.push(stream.try_clone()?);
-            return Ok(());
+            return Ok(ResponseType::Websocket);
         }
 
         if path.starts_with("/api") {
@@ -242,8 +236,11 @@ impl<'a> HttpServer<'a> {
                     &mut self.response_buffer,
                     stream,
                     &mut self.metrics,
-                ),
-                Err(err) => self.build_error_response(err, stream),
+                )
+                .and(Ok(ResponseType::Api)),
+                Err(err) => self
+                    .build_error_response(err, stream)
+                    .and(Ok(ResponseType::Api)),
             };
         }
 
@@ -260,34 +257,31 @@ impl<'a> HttpServer<'a> {
                 &mut self.response_buffer,
                 stream,
                 &mut self.metrics,
-            );
+            )
+            .and(Ok(ResponseType::Asset));
         }
 
-        let err = {
-            let render_buffer = &mut self.render_buffer;
-            match Self::serve_page(
-                header,
-                body,
-                render_buffer,
-                &mut self.router,
-                &mut self.cache,
-                &mut self.state,
+        match Self::serve_page(
+            header,
+            body,
+            &mut self.render_buffer,
+            &mut self.router,
+            &mut self.cache,
+            &mut self.state,
+            &mut self.metrics,
+        ) {
+            Ok(content) => Self::send_response(
+                HttpResponseCode::Ok,
+                content,
+                &mut self.response_buffer,
+                stream,
                 &mut self.metrics,
-            ) {
-                Ok(content) => {
-                    return Self::send_response(
-                        HttpResponseCode::Ok,
-                        content,
-                        &mut self.response_buffer,
-                        stream,
-                        &mut self.metrics,
-                    );
-                }
-                Err(err) => err,
-            }
-        };
-
-        self.build_error_response(err, stream)
+            )
+            .and(Ok(ResponseType::Page)),
+            Err(err) => self
+                .build_error_response(err, stream)
+                .and(Ok(ResponseType::Page)),
+        }
     }
 
     #[cfg(debug_assertions)]

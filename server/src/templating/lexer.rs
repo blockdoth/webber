@@ -418,6 +418,7 @@ impl<'a> TemplateLexer<'a> {
                     '>' => Some(single(GreaterThan)),
                     '&' if (rest.starts_with("&&")) => Some(double(AndAnd)),
                     '|' if (rest.starts_with("||")) => Some(double(OrOr)),
+                    '?' => Some(single(QuestionMark)),
 
                     '\n' => {
                         let next = cursor + 1;
